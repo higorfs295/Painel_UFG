@@ -9,7 +9,7 @@ geral é testar **comportamento** (o que o usuário/consumidor da API observa), 
 | --- | --- | --- | --- | --- |
 | **Unitários** (43) | `backend/test/unit/` | domínio puro: grafo, somas, parser SIGAA, período, histórico/MGA, conquistas, crypto, cache | ~ms | nada |
 | **Integração** (76) | `backend/test/integration/` | rotas HTTP reais (zod→posse→serviço→domínio→Prisma), auth, concorrência, gestão acadêmica, **cifra de campo**, **lixeira de cursos**, **cronograma inteligente**, o **alias de namespace** e, na v12, aparência, configurações em runtime, avisos agendados, relatório agregado com supressão de grupos pequenos, importação de usuários, matriz como arquivo e busca na auditoria (`v12.test.ts`) | ~s | Postgres |
-| **E2E** (20) | `web/e2e/` | passeio por todas as rotas dos dois papéis, fluxos completos (simulação, lote, anotação, extras, grade por teclado, períodos, lixeira, paleta), modo aluno do admin, aparência, convite/remoção, relatório, e guardas visuais (contraste do texto e do botão nas cinco cores de destaque) | ~35s | stack inteira |
+| **E2E** (22) | `web/e2e/` | passeio por todas as rotas dos dois papéis, fluxos completos (simulação, lote, anotação, extras, grade por teclado, períodos, lixeira, paleta), modo aluno do admin, aparência, convite/remoção, relatório, e guardas visuais (contraste do texto e do botão nas cinco cores de destaque), sessão que sobrevive ao 429 | ~35s | stack inteira |
 
 Filosofia: a lógica acadêmica (a parte com mais nuance) fica em funções puras testadas em
 milissegundos; a integração garante que a orquestração HTTP (validação, posse, transação) está
@@ -88,15 +88,16 @@ Isolamento: cada teste cria SEUS usuários/cursos com identificadores únicos (`
 
 ### 3.3 E2E — Playwright, o usuário de verdade
 
-13 testes em `web/e2e/`, rodando em série contra a conta do seed:
+22 testes em `web/e2e/`, rodando em série contra a conta do seed:
 
 - `smoke.spec` — a **página pública**; o aluno percorrendo as 9 telas do painel e o admin as
-  7 de gestão, cada passagem exigindo o título certo, **zero erro de console** e nenhum
-  vazamento de largura; as duas guardas de rota (papel errado e sem sessão).
+  de gestão, cada passagem exigindo o título certo, **zero erro de console** e nenhum
+  vazamento de largura, no computador e em 390 px; as duas guardas de rota (papel errado e sem sessão).
 - `fluxos.spec` — o que escreve no servidor: simular/limpar disciplina; extra "em andamento"
   com reclassificação de categoria; cenário de cronograma com navegação por teclado e
   pintura; agendamento de virada de período; paleta de comandos (Ctrl+K); e a lixeira de
-  cursos recusando confirmação errada (RF-28).
+  cursos recusando confirmação errada (RF-28); e a sessão, que aguenta um 429 na renovação e
+  termina num 401.
 
 Convenções: seletores por **papel/rótulo acessível** (`getByRole`, `getByLabel`) — se o teste
 não acha, um leitor de tela também não; asserções que aguardam o servidor usam o auto-retry

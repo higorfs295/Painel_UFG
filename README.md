@@ -144,12 +144,12 @@ Recomendações, Cronograma, Agenda, Avisos; **admin** — Visão do sistema, Us
 detalhe de cada matriz), Relatórios, Avisos, Períodos, Monitor, Auditoria, Configurações; e
 Ajustes/Ajuda compartilhadas. Um admin também pode usar as páginas do aluno ("Meu painel").
 
-O desenho parte de templates abertos (MIT) da [Tremor](https://tremor.so): o
-**template-dashboard** no app e o **template-solar** no site — o que veio de cada um, e o que
-mudou, está em [`docs/DESIGN.md`](docs/DESIGN.md) e em
-[`web/THIRD_PARTY_NOTICES.md`](web/THIRD_PARTY_NOTICES.md). Tema claro/escuro/sistema salvo na
-conta, tabela de disciplinas com seleção e marcação em lote, gaveta com requisitos e anotação
-por disciplina, mapa de pré-requisitos, paleta de comandos (**Ctrl/⌘+K**) e exportação CSV.
+O desenho é próprio ("concreto e ipê"): no prédio da visão geral, cada janela é uma disciplina
+obrigatória; o ipê floresce com optativas, núcleo livre e atividades complementares; e o céu segue a hora de quem abre. A
+arte é gerada por código em [`design/arte/`](design/arte) e o raciocínio está em
+[`docs/DESIGN.md`](docs/DESIGN.md). Tema claro/escuro/sistema e cor de destaque salvos na conta,
+marcação de disciplinas em lote, gaveta com requisitos e anotação, mapa curricular como diagrama
+unifilar, paleta de comandos (**Ctrl/⌘+K**) e exportação CSV.
 
 ## Batizando o sistema (nome próprio em 1 linha)
 

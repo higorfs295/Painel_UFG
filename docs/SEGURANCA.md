@@ -101,6 +101,9 @@ mas tem uma consequência a considerar antes de publicar:
   algo como 12 a 17 cargas completas por minuto, somando todo mundo atrás do mesmo IP. Para uma
   instância aberta a um campus atrás de NAT, avalie subir esse teto (o de login é o que barra
   força bruta; o geral segura volume).
+- **Estourar o teto não derruba a sessão** (v13). Na renovação, só 401/403 leva à tela de entrada;
+  com 429, 5xx ou queda de rede o app avisa que o servidor está ocupado, conta os segundos do
+  `Retry-After` (exposto no CORS) e tenta de novo. Coberto por dois testes em `fluxos.spec.ts`.
 - A própria suíte E2E esbarra nos dois tetos: ela faz ~18 logins e ~265 requisições em ~30 s do
   mesmo endereço, e por isso o job de E2E sobe `AUTH_RATE_LIMIT_MAX` e `RATE_LIMIT_MAX`. **Não
   afrouxe esses valores em produção por causa dos testes** — os padrões existem para valer lá.

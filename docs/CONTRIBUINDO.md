@@ -58,10 +58,10 @@ web/src/
 ├─ api/         ⟵ client (fetch + refresh automático) · endpoints tipados · types
 ├─ app/         ⟵ App Router: uma pasta por rota (page.tsx / layout.tsx)
 ├─ hooks/       ⟵ hooks de dados sobre TanStack Query
-├─ components/  ⟵ ui/ (primitivas) · layout/ (casca) · ErrorBoundary
+├─ components/  ⟵ kit/ (primitivas) · arte/ (desenho) · layout/ (casca) · painel/ · admin/ · site/
 ├─ lib/         ⟵ api/ (client + endpoints tipados) · auth-store (Zustand) · branding
 │                 sigaa.ts é ESPELHO do domínio (feedback imediato; servidor decide)
-└─ app/globals.css ⟵ Tailwind v4: @theme (tokens = cinzas da Tremor) + keyframes + @layer components
+└─ app/globals.css ⟵ Tailwind v4: tokens do projeto (a paleta padrão é apagada), chanfro e temas
 ```
 
 Referência função a função: `docs/MODULOS.md`. Regras do domínio explicadas: `docs/DOMINIO.md`.
