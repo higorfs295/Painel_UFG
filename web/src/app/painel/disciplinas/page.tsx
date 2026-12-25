@@ -1,59 +1,37 @@
 "use client";
 
-// Disciplinas — a matriz do curso no padrão "Details" do tremorlabs/template-dashboard:
-// DataTable (TanStack) com busca, filtros, ordenação, paginação, ações por linha e a
-// barra de comandos em lote (marcar várias de uma vez). O status vem do servidor
-// (concluída / disponível / co-requisito / bloqueada); as marcações são as três de sempre.
-import { useCallback, useMemo, useState } from "react";
+// Disciplinas: a matriz em tabela, com busca, filtros, ordenação, marcação em lote e nota.
+// A situação vem do servidor; as marcações são as três de sempre (aprovada, cursando, simulada).
+import { useCallback, useEffect, useMemo, useState } from "react";
 import toast from "react-hot-toast";
 import { useQueryClient } from "@tanstack/react-query";
-import { createColumnHelper, type ColumnDef } from "@tanstack/react-table";
-import { RiDownloadLine, RiMoreFill, RiStickyNoteLine, RiBookOpenLine } from "@remixicon/react";
-import { PageBanner } from "@/components/fx/page-banner";
-import { SITUATION, tone } from "@/lib/palette";
+import { Cena } from "@/components/arte/cena";
+import {
+  BarraDeComandos, Botao, BotaoIcone, Busca, Cab, Caixa, Campo, Carregando, Codigo, Entrada, EtiquetaSituacao, Falha, Filtros, Icone, Janela,
+  JanelaFechar, JanelaPainel, Janelinha, Menu, MenuFio, MenuGatilho, MenuItem, MenuPainel, Selecao, Tabela, Td, Th, Tr, Vazio,
+} from "@/components/kit";
+import { Exportar } from "@/components/painel/exportar";
+import { FichaDaDisciplina } from "@/components/painel/ficha";
 import { keys, useCourseDetail, useEnrollmentId, useNotes, useProgress, useSetSubject } from "@/hooks/use-progress";
 import { me } from "@/lib/api/endpoints";
-import { downloadCSV } from "@/lib/csv";
-import { Segmented, StatusChip } from "@/components/ui";
-import { Badge } from "@/components/tremor/Badge";
-import { Button } from "@/components/tremor/Button";
-import { Checkbox } from "@/components/tremor/Checkbox";
-import {
-  CommandBar, CommandBarBar, CommandBarCommand, CommandBarSeperator, CommandBarValue,
-} from "@/components/tremor/CommandBar";
-import {
-  Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
-} from "@/components/tremor/Dialog";
-import {
-  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
-} from "@/components/tremor/Dropdown";
-import { Input } from "@/components/tremor/Input";
-import { Label } from "@/components/tremor/Label";
-import { Searchbar } from "@/components/tremor/Searchbar";
-import { DataTable } from "@/components/data-table/DataTable";
-import { DataTableColumnHeader } from "@/components/data-table/DataTableColumnHeader";
-import { SubjectDrawer } from "@/components/subject-drawer";
-import { cx, num } from "@/lib/utils";
 import type { GraphStatus, SubjectProgress, SubjectState } from "@/lib/api/types";
+import { SITUACAO, situacaoDe, type Situacao } from "@/lib/cores";
+import { cx, num } from "@/lib/utils";
 
-const STATUS_OPTS = [
-  { v: "all", label: "Todos" }, { v: "avail", label: "Disponíveis" }, { v: "co", label: "Co-requisito" },
-  { v: "lock", label: "Bloqueadas" }, { v: "done", label: "Concluídas" },
-] as const;
-
-const NUC_OPTS = [
-  { v: "all", label: "Todos" }, { v: "NC", label: "NC" }, { v: "NE", label: "NE" }, { v: "OPT", label: "Optativas" },
-] as const;
-
-const STATUS_LABEL: Record<GraphStatus, string> = {
-  done: "Concluída", avail: "Disponível", co: "Co-requisito", lock: "Bloqueada",
-};
-const STATE_LABEL: Record<SubjectState, string> = { APPROVED: "Aprovada", ENROLLED: "Cursando", SIMULATED: "Simular" };
-
-const col = createColumnHelper<SubjectProgress>();
+type Nucleo = "todos" | "NC" | "NE" | "OPT";
+type Ordem = "seq" | "name" | "hours" | "nucleo" | "sit";
+const POR_PAGINA = 30;
+const MARCA: Record<SubjectState, string> = { APPROVED: "Aprovada", ENROLLED: "Cursando", SIMULATED: "Simular" };
+const FEITO: Record<SubjectState, string> = { APPROVED: "aprovada", ENROLLED: "cursando", SIMULATED: "simulada" };
+const FILTROS: { v: "todas" | GraphStatus; rotulo: string; s?: Situacao }[] = [
+  { v: "todas", rotulo: "Todas" }, { v: "avail", rotulo: "Disponíveis", s: "disponivel" }, { v: "done", rotulo: "Aprovadas", s: "aprovada" },
+  { v: "co", rotulo: "Com correquisito", s: "co" }, { v: "lock", rotulo: "Bloqueadas", s: "bloqueada" },
+];
+const nucleoDe = (s: SubjectProgress) => (s.groupOpt > 0 ? "OPT" : s.nucleus);
+const NOME_NUCLEO = { NC: "Comum", NE: "Específico", OPT: "Optativa" } as const;
 
 export default function DisciplinasPage() {
-  const { data: prog, isLoading } = useProgress();
+  const { data: prog, isError, refetch } = useProgress();
   const { data: course } = useCourseDetail();
   const { data: notes } = useNotes();
   const enrollmentId = useEnrollmentId();
@@ -61,299 +39,194 @@ export default function DisciplinasPage() {
   const qc = useQueryClient();
 
   const [q, setQ] = useState("");
-  const [status, setStatus] = useState<(typeof STATUS_OPTS)[number]["v"]>("all");
-  const [nucleus, setNucleus] = useState<(typeof NUC_OPTS)[number]["v"]>("all");
-  const [openSeq, setOpenSeq] = useState<number | null>(null);
-  const [gradeFor, setGradeFor] = useState<{ subjectId: string; name: string } | null>(null);
-  const [gradeForm, setGradeForm] = useState({ grade: "", absences: "", term: "" });
-  const [bulkBusy, setBulkBusy] = useState(false);
+  const [filtro, setFiltro] = useState<(typeof FILTROS)[number]["v"]>("todas");
+  const [nucleo, setNucleo] = useState<Nucleo>("todos");
+  const [ordem, setOrdem] = useState<{ por: Ordem; desc: boolean }>({ por: "seq", desc: false });
+  const [pagina, setPagina] = useState(0);
+  const [marcadas, setMarcadas] = useState<ReadonlySet<number>>(new Set());
+  const [aberta, setAberta] = useState<number | null>(null);
+  const [nota, setNota] = useState<{ subjectId: string; nome: string } | null>(null);
+  const [ocupado, setOcupado] = useState(false);
 
   // o progresso traz `seq`; as mutações precisam do id real da disciplina
-  const idBySeq = useMemo(() => new Map(course?.subjects.map((s) => [s.seq, s.id]) ?? []), [course]);
-  const notedSeqs = useMemo(() => new Set(notes?.map((n) => n.seq) ?? []), [notes]);
+  const idDe = useMemo(() => new Map(course?.subjects.map((s) => [s.seq, s.id]) ?? []), [course]);
+  const anotadas = useMemo(() => new Set(notes?.map((n) => n.seq) ?? []), [notes]);
 
-  const rows = useMemo(() => {
-    if (!prog) return [];
-    const needle = q.trim().toLowerCase();
-    return prog.subjects.filter((s) =>
-      (status === "all" || s.status === status) &&
-      // "OPT" é grupo de optativa (groupOpt > 0), não um núcleo do enum — daí o caso à parte
-      (nucleus === "all" || (nucleus === "OPT" ? s.groupOpt > 0 : s.nucleus === nucleus && s.groupOpt === 0)) &&
-      (!needle || s.name.toLowerCase().includes(needle) || s.code.toLowerCase().includes(needle)));
-  }, [prog, q, status, nucleus]);
+  const linhas = useMemo(() => {
+    const agulha = q.trim().toLowerCase();
+    const valor = (s: SubjectProgress): string | number => ({
+      seq: s.seq, name: s.name, hours: s.hours, nucleo: nucleoDe(s), sit: SITUACAO[situacaoDe(s.state, s.status)].rotulo,
+    })[ordem.por];
+    return (prog?.subjects ?? [])
+      .filter((s) => (filtro === "todas" || s.status === filtro) && (nucleo === "todos" || nucleoDe(s) === nucleo)
+        && (!agulha || s.name.toLowerCase().includes(agulha) || s.code.toLowerCase().includes(agulha)))
+      .sort((a, b) => {
+        const x = valor(a), y = valor(b);
+        return (typeof x === "number" ? x - (y as number) : x.localeCompare(y as string, "pt-BR")) * (ordem.desc ? -1 : 1) || a.seq - b.seq;
+      });
+  }, [prog, q, filtro, nucleo, ordem]);
 
-  const mark = useCallback((s: SubjectProgress, state: SubjectState | null) => {
-    const id = idBySeq.get(s.seq);
-    if (!id) return;
-    setSubject.mutate({ subjectId: id, state }, { onError: () => toast.error("Não foi possível salvar a marcação.") });
-  }, [idBySeq, setSubject]);
+  // filtro novo começa da primeira página e sem linhas marcadas fora de vista
+  useEffect(() => { setPagina(0); setMarcadas(new Set()); }, [q, filtro, nucleo]);
+  const paginas = Math.max(1, Math.ceil(linhas.length / POR_PAGINA)), pag = Math.min(pagina, paginas - 1);
+  const visiveis = linhas.slice(pag * POR_PAGINA, (pag + 1) * POR_PAGINA);
+
+  const marcar = useCallback((s: SubjectProgress, state: SubjectState | null) => {
+    const id = idDe.get(s.seq);
+    if (id) setSubject.mutate({ subjectId: id, state }, { onError: () => toast.error("A marcação não foi salva. Tente de novo.") });
+  }, [idDe, setSubject]);
 
   /** Lote: uma requisição por disciplina (a API não tem rota em lote) e UMA revalidação no fim. */
-  async function markMany(list: SubjectProgress[], state: SubjectState | null, reset: () => void) {
-    if (!enrollmentId || list.length === 0) return;
-    setBulkBusy(true);
+  async function marcarVarias(state: SubjectState | null) {
+    const lista = (prog?.subjects ?? []).filter((s) => marcadas.has(s.seq));
+    if (!enrollmentId || lista.length === 0) return;
+    setOcupado(true);
     let ok = 0;
-    for (const s of list) {
-      const id = idBySeq.get(s.seq);
+    for (const s of lista) {
+      const id = idDe.get(s.seq);
       if (!id) continue;
       try { await me.setSubject(enrollmentId, id, state); ok++; } catch { /* conta como falha abaixo */ }
     }
-    for (const k of [keys.progress(enrollmentId), keys.recs(enrollmentId), keys.history(enrollmentId), keys.achievements(enrollmentId)]) {
-      qc.invalidateQueries({ queryKey: k });
-    }
+    for (const k of [keys.progress(enrollmentId), keys.recs(enrollmentId), keys.history(enrollmentId), keys.achievements(enrollmentId)]) qc.invalidateQueries({ queryKey: k });
     qc.invalidateQueries({ queryKey: ["candidates"] });
-    setBulkBusy(false);
-    reset();
-    const failed = list.length - ok;
-    if (failed) toast.error(`${ok} salva(s), ${failed} com erro.`);
-    else toast.success(`${ok} disciplina(s) ${state ? `marcada(s) como ${STATE_LABEL[state].toLowerCase()}` : "desmarcada(s)"}.`);
+    setOcupado(false);
+    setMarcadas(new Set());
+    if (ok < lista.length) toast.error(`${ok} salvas, ${lista.length - ok} com erro.`);
+    else toast.success(`${ok} ${ok === 1 ? "disciplina" : "disciplinas"} ${state ? `como ${FEITO[state]}` : "sem marcação"}.`);
   }
 
-  function saveGrade() {
-    if (!gradeFor) return;
-    setSubject.mutate(
-      {
-        subjectId: gradeFor.subjectId, state: "APPROVED",
-        detail: {
-          grade: gradeForm.grade === "" ? null : Number(gradeForm.grade),
-          absences: gradeForm.absences === "" ? null : Number(gradeForm.absences),
-          term: gradeForm.term.trim() || null,
-        },
-      },
-      {
-        onSuccess: () => { toast.success("Nota lançada."); setGradeFor(null); setGradeForm({ grade: "", absences: "", term: "" }); },
-        onError: () => toast.error("Verifique os valores (nota 0–10, período AAAA.S)."),
-      },
-    );
-  }
-
-  const columns = useMemo<ColumnDef<SubjectProgress, any>[]>(() => [
-    col.display({
-      id: "select",
-      header: ({ table }) => (
-        <Checkbox
-          checked={table.getIsAllPageRowsSelected() ? true : table.getIsSomeRowsSelected() ? "indeterminate" : false}
-          onCheckedChange={() => table.toggleAllPageRowsSelected()}
-          className="translate-y-0.5" aria-label="Selecionar todas desta página" />
-      ),
-      cell: ({ row }) => (
-        <Checkbox checked={row.getIsSelected()} onCheckedChange={() => row.toggleSelected()}
-          className="translate-y-0.5" aria-label={`Selecionar ${row.original.name}`} />
-      ),
-      enableSorting: false,
-    }),
-    col.accessor("seq", {
-      header: ({ column }) => <DataTableColumnHeader column={column} title="#" />,
-      cell: ({ getValue }) => <span className="tabular-nums">{getValue()}</span>,
-      enableSorting: true,
-    }),
-    col.accessor("code", {
-      header: ({ column }) => <DataTableColumnHeader column={column} title="Código" />,
-      cell: ({ getValue }) => <span className="font-mono text-xs">{getValue() || "—"}</span>,
-      enableSorting: true,
-    }),
-    col.accessor("name", {
-      header: ({ column }) => <DataTableColumnHeader column={column} title="Disciplina" />,
-      cell: ({ row }) => (
-        <span className="flex items-center gap-2">
-          <button type="button" onClick={() => setOpenSeq(row.original.seq)}
-            title="Ver requisitos, o que libera e anotação"
-            className="cursor-pointer text-left font-medium text-gray-900 underline-offset-4 hover:underline dark:text-gray-50">
-            {row.original.name}
-          </button>
-          {notedSeqs.has(row.original.seq) && (
-            <span title="tem anotação"><RiStickyNoteLine className="size-3.5 text-brand-700 dark:text-brand-400" aria-hidden="true" /><span className="sr-only">(tem anotação)</span></span>
-          )}
-          {row.original.groupOpt > 0 && <Badge variant="neutral">optativa</Badge>}
-        </span>
-      ),
-      enableSorting: true,
-    }),
-    col.accessor("hours", {
-      header: ({ column }) => <DataTableColumnHeader column={column} title="CH" />,
-      cell: ({ getValue }) => <span className="tabular-nums">{getValue()} h</span>,
-      enableSorting: true,
-      meta: { className: "text-right" },
-    }),
-    col.accessor((s) => (s.groupOpt > 0 ? "OPT" : s.nucleus), {
-      id: "nucleo",
-      header: ({ column }) => <DataTableColumnHeader column={column} title="Núcleo" />,
-      enableSorting: true,
-    }),
-    col.accessor("status", {
-      header: ({ column }) => <DataTableColumnHeader column={column} title="Situação" />,
-      cell: ({ row }) => <StatusChip status={row.original.status} state={row.original.state} />,
-      enableSorting: true,
-    }),
-    col.display({
-      id: "acoes",
-      header: () => <span className="sr-only">Ações</span>,
-      meta: { className: "text-right" },
-      cell: ({ row }) => {
-        const s = row.original;
-        const id = idBySeq.get(s.seq);
-        return (
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="ghost" aria-label={`Ações de ${s.name}`}
-                className="group aspect-square p-1.5 hover:border hover:border-gray-300 data-[state=open]:border-gray-300 data-[state=open]:bg-gray-50 dark:hover:border-gray-700 dark:data-[state=open]:border-gray-700 dark:data-[state=open]:bg-gray-900">
-                <RiMoreFill className="size-4 shrink-0 text-gray-500 group-hover:text-gray-700 group-data-[state=open]:text-gray-700 dark:group-hover:text-gray-300 dark:group-data-[state=open]:text-gray-300" aria-hidden="true" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="min-w-44">
-              {(["APPROVED", "ENROLLED", "SIMULATED"] as const).map((st) => (
-                <DropdownMenuItem key={st} disabled={!id} onSelect={() => mark(s, st)}>
-                  {STATE_LABEL[st]}{s.state === st && <span className="ml-auto pl-3 text-xs text-gray-500 dark:text-gray-400">atual</span>}
-                </DropdownMenuItem>
-              ))}
-              {s.state === "APPROVED" && id && (
-                <DropdownMenuItem onSelect={() => { setGradeFor({ subjectId: id, name: s.name }); setGradeForm({ grade: "", absences: "", term: "" }); }}>
-                  Lançar nota…
-                </DropdownMenuItem>
-              )}
-              <DropdownMenuItem onSelect={() => setOpenSeq(s.seq)}>Requisitos e anotação…</DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem disabled={!s.state} onSelect={() => mark(s, null)} className="text-red-600 dark:text-red-500">
-                Limpar marcação
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        );
-      },
-    }),
-  ], [idBySeq, notedSeqs, mark]);
-
-  if (isLoading || !prog) {
-    return (
-      <div className="flex flex-col gap-6">
-        <div className="skeleton h-7 w-40" />
-        <div className="skeleton h-9" />
-        <div className="skeleton h-96" />
-      </div>
-    );
-  }
-
-  const projecting = prog.projected.totals.hours !== prog.totals.hours;
-  const filtered = q.trim() !== "" || status !== "all" || nucleus !== "all";
-
-  const toolbar = (
-    <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-x-6">
-      <div className="flex w-full flex-col gap-2 sm:w-fit sm:flex-row sm:flex-wrap sm:items-center">
-        <Searchbar type="search" placeholder="Buscar por nome ou código…" value={q} onChange={(e) => setQ(e.target.value)}
-          aria-label="Buscar disciplina" className="w-full sm:max-w-[250px] sm:[&>input]:h-[30px]" />
-        <Segmented label="Filtrar por situação" value={status} onChange={setStatus} options={[...STATUS_OPTS]} />
-        <Segmented label="Filtrar por núcleo" value={nucleus} onChange={setNucleus} options={[...NUC_OPTS]} />
-        {filtered && (
-          <Button variant="ghost" onClick={() => { setQ(""); setStatus("all"); setNucleus("all"); }}
-            className="border border-gray-200 px-2 font-semibold text-brand-700 sm:border-none sm:py-1 dark:border-gray-800 dark:text-brand-400">
-            Limpar filtros
-          </Button>
-        )}
-      </div>
-      <div className="flex items-center gap-3">
-        <span className="text-sm text-gray-500 dark:text-gray-400">
-          Oficial <span className="font-medium text-gray-900 tabular-nums dark:text-gray-50">{num(prog.totals.hours)} h</span>
-          {projecting && <> · projetado <span className="font-medium text-gray-900 tabular-nums dark:text-gray-50">{num(prog.projected.totals.hours)} h</span></>}
-        </span>
-        <Button variant="secondary" className="gap-x-2 px-2 py-1.5 text-sm sm:text-xs" disabled={rows.length === 0}
-          onClick={() => downloadCSV("disciplinas", rows, [
-            { header: "#", value: (s) => s.seq }, { header: "Código", value: (s) => s.code },
-            { header: "Disciplina", value: (s) => s.name }, { header: "CH", value: (s) => s.hours },
-            { header: "Núcleo", value: (s) => (s.groupOpt > 0 ? "Optativa" : s.nucleus) },
-            { header: "Situação", value: (s) => STATUS_LABEL[s.status] },
-            { header: "Marcação", value: (s) => s.state ?? "" },
-          ])}>
-          <RiDownloadLine className="size-4 shrink-0" aria-hidden="true" /> Exportar
-        </Button>
-      </div>
-    </div>
+  const alternar = (seq: number) => setMarcadas((m) => { const n = new Set(m); if (!n.delete(seq)) n.add(seq); return n; });
+  const daPagina = visiveis.filter((s) => marcadas.has(s.seq)).length;
+  const contagem = (v: (typeof FILTROS)[number]["v"]) => (v === "todas" ? prog?.subjects.length : prog?.subjects.filter((s) => s.status === v).length);
+  const Ordenavel = ({ por, children, className }: { por: Ordem; children: React.ReactNode; className?: string }) => (
+    <Th aria-sort={ordem.por === por ? (ordem.desc ? "descending" : "ascending") : "none"} className={className}>
+      <button type="button" onClick={() => setOrdem((o) => ({ por, desc: o.por === por && !o.desc }))} className="inline-flex items-center gap-1 hover:underline">
+        {children}<Icone nome={ordem.por !== por ? "ordem" : ordem.desc ? "baixo" : "cima"} className={cx("size-4", ordem.por !== por && "text-tinta2 opacity-60")} />
+      </button>
+    </Th>
   );
 
   return (
     <>
-      <PageBanner eyebrow="Matriz curricular" icon={RiBookOpenLine} title="Disciplinas" tone="blue"
-        description="Clique numa linha para selecionar e marcar várias de uma vez; clique no nome para ver requisitos e anotação."
-        aside={prog && (
-          <ul className="grid grid-cols-2 gap-x-5 gap-y-2 text-sm">
-            {(["done", "enrolled", "avail", "lock"] as const).map((k) => {
-              const n = k === "enrolled" ? prog.subjects.filter((x) => x.state === "ENROLLED").length
-                : k === "done" ? prog.subjects.filter((x) => x.status === "done").length
-                : prog.subjects.filter((x) => x.status === k && x.state !== "ENROLLED").length;
-              return (
-                <li key={k} className="flex items-center gap-2">
-                  <span className={cx("size-2.5 rounded-full", tone(SITUATION[k].tone).dot)} aria-hidden="true" />
-                  <span className="text-gray-600 dark:text-gray-400">{SITUATION[k].label}</span>
-                  <b className="ml-auto pl-3 font-semibold tabular-nums text-gray-900 dark:text-gray-50">{n}</b>
-                </li>
-              );
-            })}
-          </ul>
-        )}
+      <Cena peca="estante" titulo="Disciplinas" descricao="Toque no nome para ver o que ela exige e o que libera. Marque várias linhas para mudar todas de uma vez."
+        acoes={<Exportar nome="disciplinas" linhas={linhas} colunas={[
+          { header: "#", value: (s) => s.seq }, { header: "Código", value: (s) => s.code }, { header: "Disciplina", value: (s) => s.name }, { header: "CH", value: (s) => s.hours },
+          { header: "Núcleo", value: (s) => NOME_NUCLEO[nucleoDe(s)] }, { header: "Situação", value: (s) => SITUACAO[situacaoDe(s.state, s.status)].rotulo }, { header: "Marcação", value: (s) => s.state ?? "" },
+        ]} />}
+        lateral={prog && <p className="tabular-nums"><b className="font-placa text-2xl font-semibold">{num(prog.totals.hours)} h</b> cumpridas{prog.projected.totals.hours !== prog.totals.hours && <span className="text-tinta2">, {num(prog.projected.totals.hours)} h com as marcadas</span>}</p>}
       />
-      <div className="mt-6 rounded-lg border border-gray-200 bg-white p-4 shadow-xs sm:p-5 dark:border-gray-800 dark:bg-gray-950">
-        <DataTable
-          columns={columns}
-          data={rows}
-          getRowId={(s) => String(s.seq)}
-          toolbar={toolbar}
-          empty="Nenhuma disciplina com esse filtro."
-          bulk={({ rows: sel, reset }) => (
-            <CommandBar open={sel.length > 0}>
-              <CommandBarBar>
-                <CommandBarValue>{sel.length} selecionada(s)</CommandBarValue>
-                <CommandBarSeperator />
-                <CommandBarCommand label="Aprovada" disabled={bulkBusy} shortcut={{ shortcut: "a" }}
-                  action={() => markMany(sel.map((r) => r.original), "APPROVED", reset)} />
-                <CommandBarSeperator />
-                <CommandBarCommand label="Cursando" disabled={bulkBusy} shortcut={{ shortcut: "c" }}
-                  action={() => markMany(sel.map((r) => r.original), "ENROLLED", reset)} />
-                <CommandBarSeperator />
-                <CommandBarCommand label="Simular" disabled={bulkBusy} shortcut={{ shortcut: "s" }}
-                  action={() => markMany(sel.map((r) => r.original), "SIMULATED", reset)} />
-                <CommandBarSeperator />
-                <CommandBarCommand label="Limpar" disabled={bulkBusy} shortcut={{ shortcut: "l" }}
-                  action={() => markMany(sel.map((r) => r.original), null, reset)} />
-                <CommandBarSeperator />
-                <CommandBarCommand label="Cancelar" shortcut={{ shortcut: "Escape", label: "esc" }} action={reset} />
-              </CommandBarBar>
-            </CommandBar>
-          )}
-        />
+
+      <div className="mt-6 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+        <Filtros rotulo="Filtrar por situação" valor={filtro} onChange={setFiltro} opcoes={FILTROS.map((f) => ({ v: f.v, rotulo: f.rotulo, n: contagem(f.v), antes: f.s && <Janelinha s={f.s} /> }))} />
+        <div className="flex w-full gap-2 sm:w-auto">
+          <Busca aria-label="Buscar disciplina" placeholder="Nome ou código" value={q} onChange={(e) => setQ(e.target.value)} />
+          <Selecao aria-label="Filtrar por núcleo" value={nucleo} onChange={(e) => setNucleo(e.target.value as Nucleo)} className="w-44">
+            <option value="todos">Todos os núcleos</option><option value="NC">Comum</option><option value="NE">Específico</option><option value="OPT">Optativas</option>
+          </Selecao>
+        </div>
       </div>
 
-      <Dialog open={!!gradeFor} onOpenChange={(v) => { if (!v) setGradeFor(null); }}>
-        <DialogContent className="sm:max-w-md">
-          <form onSubmit={(e) => { e.preventDefault(); saveGrade(); }}>
-            <DialogHeader>
-              <DialogTitle>Lançar nota</DialogTitle>
-              <DialogDescription className="mt-1 text-sm leading-6">{gradeFor?.name}</DialogDescription>
-            </DialogHeader>
-            <div className="mt-4 grid grid-cols-3 gap-4">
-              <div>
-                <Label htmlFor="nota">Nota (0–10)</Label>
-                <Input id="nota" type="number" min={0} max={10} step="0.1" placeholder="8,5" className="mt-2"
-                  value={gradeForm.grade} onChange={(e) => setGradeForm({ ...gradeForm, grade: e.target.value })} />
-              </div>
-              <div>
-                <Label htmlFor="faltas">Faltas</Label>
-                <Input id="faltas" type="number" min={0} placeholder="0" className="mt-2"
-                  value={gradeForm.absences} onChange={(e) => setGradeForm({ ...gradeForm, absences: e.target.value })} />
-              </div>
-              <div>
-                <Label htmlFor="periodo">Período</Label>
-                <Input id="periodo" placeholder="2024.1" className="mt-2"
-                  value={gradeForm.term} onChange={(e) => setGradeForm({ ...gradeForm, term: e.target.value })} />
-              </div>
-            </div>
-            <DialogFooter className="mt-6 gap-2 sm:gap-0">
-              <DialogClose asChild><Button variant="secondary" className="w-full sm:w-fit">Cancelar</Button></DialogClose>
-              <Button type="submit" className="w-full sm:w-fit" isLoading={setSubject.isPending} loadingText="Salvando…">Salvar</Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
+      <div className="borda mt-3 overflow-hidden bg-plano">
+        {!prog ? (isError ? <div className="p-5"><Falha tentar={() => refetch()}>A matriz não carregou.</Falha></div> : <Carregando className="h-96" />)
+          : linhas.length === 0 ? (
+            <Vazio className="px-5" titulo="Nenhuma disciplina com esse filtro" acao={<Botao variante="linha" onClick={() => { setQ(""); setFiltro("todas"); setNucleo("todos"); }}>Mostrar todas</Botao>} />
+          ) : (
+            <Tabela rotulo="Disciplinas da matriz">
+              <Cab>
+                <tr>
+                  <Th className="w-10"><Caixa checked={daPagina === 0 ? false : daPagina === visiveis.length ? true : "indeterminate"} aria-label="Selecionar todas desta página"
+                    onCheckedChange={() => setMarcadas((m) => { const n = new Set(m); for (const s of visiveis) if (daPagina === visiveis.length) n.delete(s.seq); else n.add(s.seq); return n; })} /></Th>
+                  <Ordenavel por="seq" className="w-14">Nº</Ordenavel>
+                  <Th>Código</Th>
+                  <Ordenavel por="name">Disciplina</Ordenavel>
+                  <Ordenavel por="hours">Horas</Ordenavel>
+                  <Ordenavel por="nucleo">Núcleo</Ordenavel>
+                  <Ordenavel por="sit">Situação</Ordenavel>
+                  <Th className="w-12"><span className="sr-only">Ações</span></Th>
+                </tr>
+              </Cab>
+              <tbody>
+                {visiveis.map((s) => {
+                  const id = idDe.get(s.seq), sel = marcadas.has(s.seq);
+                  return (
+                    <Tr key={s.seq} aria-selected={sel} className={sel ? "bg-destaque-suave hover:bg-destaque-suave" : undefined}>
+                      <Td><Caixa checked={sel} onCheckedChange={() => alternar(s.seq)} aria-label={`Selecionar ${s.name}`} /></Td>
+                      <Td className="text-tinta2 tabular-nums">{s.seq}</Td>
+                      <Td>{s.code ? <Codigo>{s.code}</Codigo> : <span className="text-tinta2">sem código</span>}</Td>
+                      <Td className="min-w-56">
+                        <button type="button" onClick={() => setAberta(s.seq)} className="text-left font-medium hover:underline">{s.name}</button>
+                        {anotadas.has(s.seq) && <span title="Tem anotação"><Icone nome="nota" rotulo="tem anotação" className="ml-1.5 inline size-4 align-[-3px] text-destaque-texto" /></span>}
+                      </Td>
+                      <Td className="tabular-nums">{s.hours}</Td>
+                      <Td className="text-tinta2">{NOME_NUCLEO[nucleoDe(s)]}</Td>
+                      <Td><EtiquetaSituacao s={situacaoDe(s.state, s.status)} /></Td>
+                      <Td>
+                        <Menu>
+                          <MenuGatilho asChild><BotaoIcone icone="opcoes" rotulo={`Ações de ${s.name}`} variante="liso" tamanho="p" /></MenuGatilho>
+                          <MenuPainel align="end">
+                            {(["APPROVED", "ENROLLED", "SIMULATED"] as const).map((st) => (
+                              <MenuItem key={st} disabled={!id} onSelect={() => marcar(s, st)} atalho={s.state === st ? "atual" : undefined}>{MARCA[st]}</MenuItem>
+                            ))}
+                            <MenuFio />
+                            {s.state === "APPROVED" && id && <MenuItem icone="lapis" onSelect={() => setNota({ subjectId: id, nome: s.name })}>Lançar nota</MenuItem>}
+                            <MenuItem icone="info" onSelect={() => setAberta(s.seq)}>Requisitos e anotação</MenuItem>
+                            <MenuItem icone="desfazer" disabled={!s.state} onSelect={() => marcar(s, null)}>Limpar marcação</MenuItem>
+                          </MenuPainel>
+                        </Menu>
+                      </Td>
+                    </Tr>
+                  );
+                })}
+              </tbody>
+            </Tabela>
+          )}
+        {paginas > 1 && prog && (
+          <nav aria-label="Páginas da tabela" className="flex items-center justify-between gap-3 border-t-[1.5px] border-linha px-5 py-2.5">
+            <span className="text-tinta2 tabular-nums">{pag * POR_PAGINA + 1} a {Math.min(linhas.length, (pag + 1) * POR_PAGINA)} de {linhas.length}</span>
+            <span className="flex gap-1">
+              <BotaoIcone icone="esquerda" rotulo="Página anterior" variante="linha" tamanho="p" disabled={pag === 0} onClick={() => setPagina(pag - 1)} />
+              <BotaoIcone icone="direita" rotulo="Próxima página" variante="linha" tamanho="p" disabled={pag >= paginas - 1} onClick={() => setPagina(pag + 1)} />
+            </span>
+          </nav>
+        )}
+      </div>
 
-      <SubjectDrawer seq={openSeq} onClose={() => setOpenSeq(null)} onNavigate={setOpenSeq} />
+      <BarraDeComandos quantos={marcadas.size} ocupado={ocupado} onLimpar={() => setMarcadas(new Set())} comandos={[
+        { rotulo: "Aprovada", tecla: "a", acao: () => marcarVarias("APPROVED") }, { rotulo: "Cursando", tecla: "c", acao: () => marcarVarias("ENROLLED") },
+        { rotulo: "Simular", tecla: "s", acao: () => marcarVarias("SIMULATED") }, { rotulo: "Limpar", tecla: "l", acao: () => marcarVarias(null) },
+      ]} />
+      <LancarNota alvo={nota} onFechar={() => setNota(null)} />
+      <FichaDaDisciplina seq={aberta} onClose={() => setAberta(null)} onNavigate={setAberta} />
     </>
+  );
+}
+
+function LancarNota({ alvo, onFechar }: { alvo: { subjectId: string; nome: string } | null; onFechar: () => void }) {
+  const setSubject = useSetSubject();
+  const [f, setF] = useState({ grade: "", absences: "", term: "" });
+  const [erro, setErro] = useState("");
+  useEffect(() => { setF({ grade: "", absences: "", term: "" }); setErro(""); }, [alvo?.subjectId]);
+  function salvar(e: React.FormEvent) {
+    e.preventDefault();
+    if (!alvo) return;
+    setSubject.mutate({
+      subjectId: alvo.subjectId, state: "APPROVED",
+      detail: { grade: f.grade === "" ? null : Number(f.grade), absences: f.absences === "" ? null : Number(f.absences), term: f.term.trim() || null },
+    }, { onSuccess: () => { toast.success("Nota lançada."); onFechar(); }, onError: () => setErro("Confira os valores: nota de 0 a 10 e período como 2024.1.") });
+  }
+  return (
+    <Janela open={!!alvo} onOpenChange={(v) => { if (!v) onFechar(); }}>
+      <JanelaPainel titulo="Lançar nota" descricao={alvo?.nome} largura="max-w-md">
+        <form onSubmit={salvar} className="space-y-5">
+          <div className="grid grid-cols-3 gap-3">
+            <Campo rotulo="Nota"><Entrada type="number" min={0} max={10} step="0.1" placeholder="8,5" value={f.grade} onChange={(e) => setF({ ...f, grade: e.target.value })} /></Campo>
+            <Campo rotulo="Faltas"><Entrada type="number" min={0} placeholder="0" value={f.absences} onChange={(e) => setF({ ...f, absences: e.target.value })} /></Campo>
+            <Campo rotulo="Período"><Entrada placeholder="2024.1" value={f.term} onChange={(e) => setF({ ...f, term: e.target.value })} /></Campo>
+          </div>
+          {erro && <Falha>{erro}</Falha>}
+          <div className="flex justify-end gap-2"><JanelaFechar asChild><Botao variante="linha">Cancelar</Botao></JanelaFechar><Botao type="submit" carregando={setSubject.isPending}>Salvar</Botao></div>
+        </form>
+      </JanelaPainel>
+    </Janela>
   );
 }

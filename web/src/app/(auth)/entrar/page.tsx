@@ -5,12 +5,10 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import toast from "react-hot-toast";
 import { auth } from "@/lib/api/endpoints";
-import { setAccessToken } from "@/lib/api/client";
+import { ApiError, setAccessToken } from "@/lib/api/client";
 import { markSession } from "@/lib/api/session-hint";
 import { useAuth } from "@/lib/auth-store";
-import Button from "@/components/ui/button";
-import { Field, inputCls } from "@/components/ui";
-import { APP_NAME } from "@/lib/branding";
+import { Botao, Campo, Entrada, Falha } from "@/components/kit";
 
 export default function EntrarPage() {
   const router = useRouter();
@@ -35,9 +33,12 @@ export default function EntrarPage() {
       markSession();
       setUser(u);
       router.replace(u.role === "ADMIN" ? "/admin" : "/painel");
-    } catch {
-      // mensagem uniforme: não revela se o e-mail existe
-      setErr("E-mail ou senha inválidos.");
+    } catch (e) {
+      const status = e instanceof ApiError ? e.status : 0;
+      setErr(status === 429 ? "Muitas tentativas seguidas. Espere um minuto e tente de novo."
+        : status === 0 || status >= 500 ? "O servidor não respondeu. Tente em instantes."
+        // mensagem uniforme: não revela se o e-mail existe
+        : "E-mail ou senha inválidos.");
     } finally {
       setBusy(false);
     }
@@ -55,33 +56,21 @@ export default function EntrarPage() {
 
   return (
     <>
-      <h1 className="mt-4 text-center text-xl font-semibold">Entrar</h1>
-      <p className="mt-1 text-center text-sm text-gray-500 dark:text-gray-400">Acesse o {APP_NAME} com a sua conta.</p>
-
-      <form onSubmit={submit} className="mt-10 flex flex-col gap-4">
-        <Field label="E-mail">
-          <input type="email" required autoComplete="email" value={email}
-            onChange={(e) => setEmail(e.target.value)} className={inputCls} placeholder="voce@discente.ufg.br" />
-        </Field>
-        <Field label="Senha">
-          <input type="password" required autoComplete="current-password" value={password}
-            onChange={(e) => setPassword(e.target.value)} className={inputCls} placeholder="••••••••" />
-        </Field>
-
-        {/* ação secundária como link: um botão do mesmo tamanho competia com o "Entrar" */}
-        <button type="button" onClick={forgot}
-          className="-mt-2 cursor-pointer self-end text-xs text-gray-500 underline-offset-4 hover:text-orange-700 hover:underline dark:text-gray-400 dark:hover:text-orange-400">
-          Esqueci minha senha
-        </button>
-
-        {err && <p className="text-sm text-red-700 dark:text-red-400" role="alert">{err}</p>}
-
-        <Button type="submit" variant="primary" disabled={busy}>{busy ? "Entrando…" : "Entrar"}</Button>
+      <h1 className="text-[2.4rem]">Entrar</h1>
+      <form onSubmit={submit} className="mt-7 space-y-5">
+        <Campo rotulo="E-mail">
+          <Entrada type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+        </Campo>
+        <Campo rotulo="Senha">
+          <Entrada type="password" required autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+        </Campo>
+        {err && <Falha>{err}</Falha>}
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <Botao type="submit" tamanho="g" carregando={busy}>Entrar</Botao>
+          <button type="button" onClick={forgot} className="text-destaque-texto hover:underline">Esqueci minha senha</button>
+        </div>
       </form>
-
-      <p className="mt-6 text-center text-sm text-gray-500 dark:text-gray-400">
-        Não tem conta? <Link href="/cadastro" className="font-medium text-orange-700 hover:underline dark:text-orange-400">Criar conta</Link>
-      </p>
+      <p className="mt-10 border-t border-linha2 pt-5">Ainda não tem conta? <Link href="/cadastro" className="font-semibold text-destaque-texto hover:underline">Criar conta</Link></p>
     </>
   );
 }

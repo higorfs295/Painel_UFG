@@ -1,19 +1,18 @@
 "use client";
 
-// Paleta de comandos (Ctrl/⌘+K). Lê o MESMO mapa de navegação da sidebar (nav-data),
-// então nunca aparece um destino que o menu não tenha. Pele do Tremor Raw Dialog/Dropdown:
-// painel branco com borda fina, overlay black/30, itens com hover gray-100.
+// Paleta de comandos (Ctrl/⌘+K). Lê o MESMO mapa de navegação do trilho (nav-data), então nunca
+// aparece um destino que o menu não tenha.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
-import { RiSearchLine } from "@remixicon/react";
+import { Icone, type NomeIcone } from "@/components/kit";
 import { useAuth } from "@/lib/auth-store";
 import { allNavFor } from "./nav-data";
 import { cx } from "@/lib/utils";
 
 export const openPalette = () => window.dispatchEvent(new Event("palette:open"));
 
-type Command = { id: string; label: string; hint?: string; group: string; run: () => void };
+type Command = { id: string; label: string; hint?: string; icone: NomeIcone; group: string; run: () => void };
 
 /** Casa se as letras da busca aparecem em ordem no alvo (não precisa ser contíguo). */
 function fuzzy(needle: string, hay: string) {
@@ -38,13 +37,13 @@ export function CommandPalette() {
     const nav = allNavFor(user?.role).flatMap((section) =>
       section.items.map((item) => ({
         id: `nav:${item.href}`, label: item.label, group: section.label || "Páginas",
-        hint: item.hint ?? item.href, run: () => router.push(item.href),
+        hint: item.hint, icone: item.icone, run: () => router.push(item.href),
       })));
     return [
       ...nav,
-      { id: "theme:light", group: "Tema", label: "Tema claro", run: () => setTheme("light") },
-      { id: "theme:dark", group: "Tema", label: "Tema escuro", run: () => setTheme("dark") },
-      { id: "theme:system", group: "Tema", label: "Seguir o sistema", run: () => setTheme("system") },
+      { id: "theme:light", group: "Tema", icone: "sol", label: "Tema claro", run: () => setTheme("light") },
+      { id: "theme:dark", group: "Tema", icone: "lua", label: "Tema escuro", run: () => setTheme("dark") },
+      { id: "theme:system", group: "Tema", icone: "computador", label: "Tema igual ao do aparelho", run: () => setTheme("system") },
     ];
   }, [user?.role, router, setTheme]);
 
@@ -70,43 +69,37 @@ export function CommandPalette() {
   if (!open) return null;
   const pick = (c: Command | undefined) => { if (!c) return; setOpen(false); c.run(); };
 
-  let lastGroup = "";
+  let grupoAnterior = "";
   return (
-    <div className="fixed inset-0 z-[60] grid items-start justify-items-center bg-black/30 p-4 pt-[min(15vh,120px)] animate-dialog-overlay-show"
+    <div className="fixed inset-0 z-[60] grid items-start justify-items-center bg-[#01172f]/60 p-3 pt-[min(12vh,100px)] animate-veu"
       onMouseDown={(e) => { if (e.target === e.currentTarget) setOpen(false); }}>
-      <div role="dialog" aria-modal="true" aria-label="Paleta de comandos"
-        className="w-full max-w-lg overflow-hidden rounded-md border border-gray-200 bg-white shadow-lg dark:border-gray-900 dark:bg-gray-950">
-        <div className="flex items-center gap-2 border-b border-gray-200 px-3 dark:border-gray-800">
-          <RiSearchLine className="size-4 shrink-0 text-gray-500 dark:text-gray-400" aria-hidden="true" />
+      <div role="dialog" aria-modal="true" aria-label="Paleta de comandos" className="borda chanfro-g w-full max-w-xl overflow-hidden bg-plano">
+        <div className="flex items-center gap-3 border-b-[1.5px] border-linha px-5">
+          <Icone nome="busca" className="size-6 text-tinta2" />
           <input ref={inputRef} value={q} onChange={(e) => setQ(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "ArrowDown") { e.preventDefault(); setCursor((c) => Math.min(results.length - 1, c + 1)); }
               else if (e.key === "ArrowUp") { e.preventDefault(); setCursor((c) => Math.max(0, c - 1)); }
               else if (e.key === "Enter") { e.preventDefault(); pick(results[cursor]); }
             }}
-            placeholder="Buscar páginas e comandos…" aria-label="Buscar comandos"
-            role="combobox" aria-expanded="true" aria-controls="palette-list"
-            className="h-11 flex-1 bg-transparent text-sm text-gray-900 outline-hidden placeholder:text-gray-500 dark:text-gray-50 dark:placeholder:text-gray-400" />
-          <kbd className="rounded-sm border border-gray-200 px-1 text-[0.65rem] text-gray-500 dark:border-gray-800 dark:text-gray-400">esc</kbd>
+            placeholder="Página ou comando" aria-label="Buscar comandos"
+            role="combobox" aria-expanded="true" aria-controls="palette-list" aria-activedescendant={results[cursor] ? `cmd-${cursor}` : undefined}
+            className="h-14 flex-1 bg-transparent font-placa text-lg outline-none placeholder:text-tinta2" />
+          <button type="button" onClick={() => setOpen(false)} className="text-sm text-tinta2 hover:text-tinta">Fechar</button>
         </div>
-
-        <ul id="palette-list" role="listbox" ref={listRef} className="max-h-[min(55vh,420px)] overflow-y-auto p-1">
-          {results.length === 0 && (
-            <li className="px-3 py-6 text-center text-sm text-gray-500 dark:text-gray-400">Nada encontrado para “{q}”.</li>
-          )}
+        <ul id="palette-list" role="listbox" aria-label="Resultados" ref={listRef} className="max-h-[min(58vh,440px)] overflow-y-auto pb-3">
+          {results.length === 0 && <li className="px-5 py-6 text-tinta2">Nada com “{q}”. Tente o nome de uma página.</li>}
           {results.map((c, i) => {
-            const head = c.group !== lastGroup ? (lastGroup = c.group) : null;
+            const titulo = c.group !== grupoAnterior ? (grupoAnterior = c.group) : null;
             return (
-              <li key={c.id}>
-                {head && <span className="block px-2 pt-2.5 pb-1 text-xs font-medium text-gray-500 dark:text-gray-400">{head}</span>}
-                <button data-i={i} role="option" aria-selected={i === cursor}
+              <li key={c.id} role="presentation">
+                {titulo && <span className="block px-5 pt-3 pb-1 text-sm text-tinta2">{titulo}</span>}
+                <button id={`cmd-${i}`} data-i={i} role="option" aria-selected={i === cursor} tabIndex={-1}
                   onMouseEnter={() => setCursor(i)} onClick={() => pick(c)}
-                  className={cx(
-                    "flex w-full cursor-pointer items-center justify-between gap-3 rounded-sm px-2 py-1.5 text-left text-sm text-gray-900 dark:text-gray-50",
-                    i === cursor && "bg-gray-100 dark:bg-gray-900",
-                  )}>
-                  <span>{c.label}</span>
-                  {c.hint && <span className="truncate text-xs text-gray-500 dark:text-gray-400">{c.hint}</span>}
+                  className={cx("flex w-full items-center gap-3 px-5 py-2 text-left", i === cursor && "bg-destaque-suave")}>
+                  <Icone nome={c.icone} />
+                  <span className="shrink-0 font-medium">{c.label}</span>
+                  {c.hint && <span className="ml-auto truncate text-sm text-tinta2">{c.hint}</span>}
                 </button>
               </li>
             );

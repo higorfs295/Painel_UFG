@@ -16,7 +16,7 @@ test("simular disciplina marca a linha e limpar desmarca", async ({ page }) => {
   await page.getByRole("tab", { name: "Disponíveis" }).click();
   const linha = page.locator("tbody tr").first();
 
-  // as marcações ficam no menu de ações da linha (padrão do DataTable da Tremor)
+  // as marcações ficam no menu de ações da linha
   await linha.getByRole("button", { name: /^Ações de / }).click();
   await page.getByRole("menuitem", { name: /^Simular/ }).click();
   await expect(linha.getByText("Simulada")).toBeVisible({ timeout: 15_000 });
@@ -35,7 +35,7 @@ test("seleção em lote: simula duas disciplinas de uma vez e desfaz", async ({ 
   const primeira = linhas.nth(0), segunda = linhas.nth(1);
   await primeira.getByRole("checkbox").click();
   await segunda.getByRole("checkbox").click();
-  await expect(page.getByText("2 selecionada(s)").first()).toBeVisible();
+  await expect(page.getByText("2 na seleção").first()).toBeVisible();
 
   // barra de comandos em lote (CommandBar)
   await page.getByRole("button", { name: "Simular", exact: true }).click();
@@ -197,7 +197,7 @@ test("cor de destaque e barra lateral mudam na hora e ficam salvas na conta", as
   const html = page.locator("html");
   const original = (await html.getAttribute("data-accent")) ?? "orange";
   const originalBar = (await html.getAttribute("data-sidebar")) ?? "light";
-  const nomes: Record<string, string> = { orange: "Laranja", blue: "Azul", violet: "Violeta", emerald: "Verde", rose: "Rosa" };
+  const nomes: Record<string, string> = { orange: "Âmbar", blue: "Azul", violet: "Violeta", emerald: "Verde", rose: "Rosa" };
   const barras: Record<string, string> = { light: "Clara", dark: "Escura", color: "Colorida" };
   const alvo = original === "violet" ? "emerald" : "violet";
 
@@ -213,7 +213,7 @@ test("cor de destaque e barra lateral mudam na hora e ficam salvas na conta", as
   await expect(html).toHaveAttribute("data-accent", alvo, { timeout: 15_000 });
 
   // devolve como estava (as outras specs não dependem disso, mas a conta é compartilhada)
-  await page.getByRole("radio", { name: nomes[original] ?? "Laranja", exact: true }).click();
+  await page.getByRole("radio", { name: nomes[original] ?? "Âmbar", exact: true }).click();
   await page.getByRole("radiogroup", { name: "Barra lateral" }).getByRole("radio", { name: new RegExp(`^${barras[originalBar] ?? "Clara"}`) }).click();
   await expect(html).toHaveAttribute("data-accent", original);
 });
@@ -250,4 +250,33 @@ test("relatório do curso mostra só agregados (ou se esconde em turma pequena)"
   const oculto = page.getByRole("heading", { name: "Relatório oculto para proteger os alunos" });
   const distribuicao = page.getByRole("heading", { name: "Distribuição da integralização" });
   await expect(oculto.or(distribuicao)).toBeVisible({ timeout: 15_000 });
+});
+
+// ── v13 ──────────────────────────────────────────────────────────────────────────────
+
+test("servidor ocupado (429) não derruba a sessão: avisa e volta sozinho", async ({ page }) => {
+  await login(page);
+  await page.goto("/painel/historico");
+  await expect(page.getByRole("heading", { level: 1, name: "Histórico acadêmico" })).toBeVisible({ timeout: 15_000 });
+
+  // só o POST: o preflight de CORS precisa seguir para o servidor
+  await page.route("**/auth/refresh", (rota) => rota.request().method() === "POST"
+    ? rota.fulfill({ status: 429, headers: { "access-control-allow-origin": new URL(page.url()).origin, "access-control-allow-credentials": "true", "access-control-expose-headers": "retry-after", "retry-after": "30" }, json: { error: "limite" } })
+    : rota.continue());
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "O servidor está ocupado" })).toBeVisible({ timeout: 15_000 });
+  await expect(page).toHaveURL(/\/painel\/historico$/);
+
+  await page.unroute("**/auth/refresh");
+  await page.getByRole("button", { name: "Tentar agora" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Histórico acadêmico" })).toBeVisible({ timeout: 15_000 });
+});
+
+test("sessão recusada de verdade (401) leva para a entrada", async ({ page }) => {
+  await login(page);
+  await page.route("**/auth/refresh", (rota) => rota.request().method() === "POST"
+    ? rota.fulfill({ status: 401, headers: { "access-control-allow-origin": new URL(page.url()).origin, "access-control-allow-credentials": "true" }, json: { error: "expirada" } })
+    : rota.continue());
+  await page.reload();
+  await expect(page).toHaveURL(/\/entrar/, { timeout: 15_000 });
 });

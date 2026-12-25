@@ -52,8 +52,14 @@ async function irPara(page: Page, link: string | RegExp, titulo: string) {
   await page.getByRole("navigation", { name: "Navegação principal" })
     .getByRole("link", typeof link === "string" ? { name: link, exact: true } : { name: link }).click();
   await expect(page.getByRole("heading", { level: 1, name: titulo })).toBeVisible({ timeout: 15_000 });
-  expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth),
-    `overflow horizontal em ${link}`).toBe(false);
+  // a página cabe na tela do computador e, com a mesma sessão, na de um celular
+  const antes = page.viewportSize()!;
+  for (const largura of [antes.width, 390]) {
+    await page.setViewportSize({ width: largura, height: antes.height });
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+      { message: `overflow horizontal em ${link}, com ${largura} px` }).toBeLessThanOrEqual(0);
+  }
+  await page.setViewportSize(antes);
 }
 
 test("página pública apresenta o produto e leva para a entrada", async ({ page }) => {

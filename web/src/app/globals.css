@@ -1,417 +1,269 @@
-/* ══════════════════════════════════════════════════════════════════════════════
-   Painel Acadêmico — design v12 "Tremor vivo" (Tailwind CSS v4)
-
-   v12 sobre a v11: a cor de destaque deixou de ser fixa. A escala `brand-*` aponta para a
-   paleta escolhida pela pessoa (`<html data-accent="…">`: laranja, azul, violeta, verde ou
-   rosa — todas com o tom 700 acima de 4,5:1 com branco, ver docs/DESIGN.md) e a barra
-   lateral tem três peles (`data-sidebar`: clara, escura ou colorida). As cores de SITUAÇÃO
-   (aprovada, cursando, disponível…) são fixas: não mudam com o destaque.
-
-   Fundação: dois templates abertos da Tremor (MIT, © 2025 Tremor Labs, Inc.):
-     • tremorlabs/template-dashboard → o app (sidebar branca de 18rem, seções sem
-       cartão, barras de progresso finas, cinzas do Tailwind, Inter);
-     • tremorlabs/template-solar     → o site público (fundo gray-50, títulos grandes
-       e apertados, guias tracejadas, Geist).
-   O acento índigo do Dashboard foi trocado pelo laranja do Solar, em tons escolhidos
-   por contraste (docs/DESIGN.md §2): texto e botão em orange-700 no claro (5,23:1 com
-   branco), orange-400/500 no escuro com texto gray-950.
-
-   Os componentes portados (components/tremor/*) usam a paleta `gray-*` direto, como
-   no template. As páginas antigas usam tokens semânticos (bg-card, text-muted-
-   foreground…); eles foram reapontados para os MESMOS cinzas da Tremor, então as duas
-   gerações de código desenham igual.
-   ══════════════════════════════════════════════════════════════════════════════ */
 @import "tailwindcss";
-
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* ── Tokens semânticos (claro) — valores = cinzas do Tailwind v4 usados pela Tremor ── */
+/* v13 "concreto e ipê". As cores padrão do Tailwind saem de cena de propósito: só existem as
+   daqui, então não há como uma tela escapar da paleta. Raciocínio em docs/DESIGN.md. */
+@theme {
+  --color-*: initial;
+  --radius-*: initial;
+  --shadow-*: initial;
+  --ease-seco: cubic-bezier(0.2, 0, 0, 1);
+}
+
+@theme inline {
+  --font-sans: var(--fonte-texto), ui-sans-serif, system-ui, sans-serif;
+  --font-placa: var(--fonte-placa), var(--fonte-texto), ui-sans-serif, sans-serif;
+
+  --color-white: #ffffff;
+  --color-black: #000000;
+  --color-transparent: transparent;
+  --color-current: currentColor;
+
+  --color-fundo: var(--fundo);
+  --color-plano: var(--plano);
+  --color-plano2: var(--plano2);
+  --color-tinta: var(--tinta);
+  --color-tinta2: var(--tinta2);
+  --color-linha: var(--linha);
+  --color-linha2: var(--linha2);
+
+  --color-destaque: var(--destaque);
+  --color-destaque-forte: var(--destaque-forte);
+  --color-sobre-destaque: var(--sobre-destaque);
+  --color-destaque-texto: var(--destaque-texto);
+  --color-destaque-suave: var(--destaque-suave);
+
+  --color-luz: var(--luz);           --color-luz-texto: var(--luz-texto);           --color-luz-suave: var(--luz-suave);
+  --color-cursando: var(--cursando); --color-cursando-texto: var(--cursando-texto); --color-cursando-suave: var(--cursando-suave);
+  --color-simulada: var(--simulada); --color-simulada-texto: var(--simulada-texto); --color-simulada-suave: var(--simulada-suave);
+  --color-co: var(--co);             --color-co-texto: var(--co-texto);             --color-co-suave: var(--co-suave);
+  --color-trava: var(--trava);       --color-trava-texto: var(--trava-texto);       --color-trava-suave: var(--trava-suave);
+  --color-ok: var(--ok);             --color-ok-texto: var(--ok-texto);             --color-ok-suave: var(--ok-suave);
+  --color-aviso: var(--aviso);       --color-aviso-texto: var(--aviso-texto);       --color-aviso-suave: var(--aviso-suave);
+  --color-perigo: var(--perigo);     --color-perigo-texto: var(--perigo-texto);     --color-perigo-suave: var(--perigo-suave);
+
+  /* composição da carga horária: ordem fixa, validada (docs/DESIGN.md) */
+  --color-serie-nc: var(--serie-nc);
+  --color-serie-neo: var(--serie-neo);
+  --color-serie-opt: var(--serie-opt);
+  --color-serie-nl: var(--serie-nl);
+  --color-serie-ac: var(--serie-ac);
+
+  --animate-abrir: abrir 160ms var(--ease-seco);
+  --animate-gaveta: gaveta 220ms var(--ease-seco);
+  --animate-folha: folha 220ms var(--ease-seco);
+  --animate-veu: veu 120ms linear;
+}
+
+/* ── claro: concreto ao sol ─────────────────────────────────────────────── */
 :root {
-  --background: #ffffff;                 /* white   — app */
-  --foreground: var(--color-gray-900);
-  --card: #ffffff;
-  --card-foreground: var(--color-gray-900);
-  --popover: #ffffff;
-  --muted: var(--color-gray-50);
-  --muted-foreground: var(--color-gray-600);
-  --subtle-foreground: var(--color-gray-500); /* 4,84:1 sobre branco, 4,63:1 sobre gray-50 */
-  --border: var(--color-gray-200);
-  --input: var(--color-gray-300);
+  color-scheme: light;
+  --fundo: #e8edf1; --plano: #ffffff; --plano2: #f1f4f7;
+  --tinta: #01172f; --tinta2: #43566c; --linha: #1b3350; --linha2: #c3cfdb;
 
-  --primary: var(--brand-700);            /* texto/botão: ≥ 5,23:1 com branco nas 5 paletas */
-  --primary-foreground: #ffffff;
-  --accent-fill: var(--brand-600);        /* barras e marcas gráficas (≥ 3,59:1 sobre branco) */
+  --luz: #eba50f;      --luz-texto: #7a5200;      --luz-suave: #fff0c7;
+  --cursando: #0e8fa8; --cursando-texto: #075f70; --cursando-suave: #d5f0f5;
+  --simulada: #7a55d9; --simulada-texto: #5637b5; --simulada-suave: #e9e2fb;
+  --co: #2f6fdb;       --co-texto: #1c4fa8;       --co-suave: #dee9fc;
+  --trava: #8a9bad;    --trava-texto: #43566c;    --trava-suave: #e3e8ed;
+  --ok: #1f7a4d;       --ok-texto: #135c38;       --ok-suave: #d6f0e2;
+  --aviso: #c2570c;    --aviso-texto: #8c3c05;    --aviso-suave: #fde5d1;
+  --perigo: #c92a3a;   --perigo-texto: #a81d2c;   --perigo-suave: #fbdfe2;
 
-  --done: var(--color-emerald-700);
-  --avail: var(--color-amber-700);        /* fixo: "disponível" não muda com o destaque */
-  --co: var(--color-blue-700);
-  --lock: var(--color-gray-500);
-  --sim: var(--color-violet-700);
-  --danger: var(--color-red-700);
-}
+  --serie-nc: #0e7fa8; --serie-neo: #b4570f; --serie-opt: #5b4bd1; --serie-nl: #2e7d32; --serie-ac: #c2347a;
 
-/* ── Escuro — o modo escuro da própria Tremor (gray-950, cartão #090E1A) ── */
-.dark {
-  --background: var(--color-gray-950);
-  --foreground: var(--color-gray-50);
-  --card: #090e1a;
-  --card-foreground: var(--color-gray-50);
-  --popover: var(--color-gray-950);
-  --muted: var(--color-gray-900);
-  --muted-foreground: var(--color-gray-400);
-  --subtle-foreground: var(--color-gray-400); /* 7,73:1 sobre gray-950 (gray-500 dá só 4,16) */
-  --border: var(--color-gray-800);
-  --input: var(--color-gray-800);
+  /* materiais da arte: 1 topo, 2 lado esquerdo, 3 lado direito (design/arte) */
+  --m-conc-1: #f4f6f8; --m-conc-2: #d5dde5; --m-conc-3: #b3c0cd;
+  --m-esc-1: #33587f;  --m-esc-2: #173b60;  --m-esc-3: #0a2444;
+  --m-vidro-1: #bdebf5; --m-vidro-2: #7fd0e3; --m-vidro-3: #4dafc8;
+  --m-papel-1: #ffffff; --m-papel-2: #edf1f4; --m-papel-3: #d3dbe3;
+  --m-madeira-1: #d9a066; --m-madeira-2: #b67a42; --m-madeira-3: #8f5a2b;
+  --m-metal-1: #c6d0da; --m-metal-2: #97a6b5; --m-metal-3: #6d7f92;
+  --m-verde-1: #8fd06c; --m-verde-2: #5fae4a; --m-verde-3: #3c8536;
+  --m-rubro-1: #ff7a6b; --m-rubro-2: #e5484d; --m-rubro-3: #b22f38;
+  --m-terra-1: #8a5a3c; --m-terra-2: #6e4530; --m-terra-3: #543325;
+  --m-tela: #0b2a4a; --m-sombra: rgb(1 23 47 / 0.16);
 
-  --primary: var(--brand-400);
-  --primary-foreground: var(--color-gray-950);
-  --accent-fill: var(--brand-500);
+  /* destaque âmbar (ipê-amarelo), o padrão */
+  --destaque: #e3a42f; --destaque-forte: #d1921b; --sobre-destaque: #01172f;
+  --destaque-texto: #7a5200; --destaque-suave: #fdf0d0;
+  --m-dest-1: #ffcb5c; --m-dest-2: #eba928; --m-dest-3: #c98611;
 
-  --done: var(--color-emerald-400);
-  --avail: var(--color-amber-400);
-  --co: var(--color-blue-400);
-  --lock: var(--color-gray-400);
-  --sim: var(--color-violet-400);
-  --danger: var(--color-red-400);
-}
-
-/* ── Cor de destaque (v12) — a escala brand-* inteira troca de paleta ──
-   Declarada também em [data-accent] de elementos internos: o site público força o laranja
-   num wrapper, mesmo que a pessoa tenha escolhido outra cor para o painel. */
-:root,
-[data-accent="orange"] {
-  --brand-50: var(--color-orange-50);
-  --brand-100: var(--color-orange-100);
-  --brand-200: var(--color-orange-200);
-  --brand-300: var(--color-orange-300);
-  --brand-400: var(--color-orange-400);
-  --brand-500: var(--color-orange-500);
-  --brand-600: var(--color-orange-600);
-  --brand-700: var(--color-orange-700);
-  --brand-800: var(--color-orange-800);
-  --brand-900: var(--color-orange-900);
-  --brand-950: var(--color-orange-950);
+  /* trilho lateral, pele clara */
+  --trilho: var(--plano); --trilho-tinta: var(--tinta2); --trilho-ativo: var(--destaque); --trilho-ativo-tinta: var(--sobre-destaque); --trilho-linha: var(--linha);
 }
 [data-accent="blue"] {
-  --brand-50: var(--color-blue-50);
-  --brand-100: var(--color-blue-100);
-  --brand-200: var(--color-blue-200);
-  --brand-300: var(--color-blue-300);
-  --brand-400: var(--color-blue-400);
-  --brand-500: var(--color-blue-500);
-  --brand-600: var(--color-blue-600);
-  --brand-700: var(--color-blue-700);
-  --brand-800: var(--color-blue-800);
-  --brand-900: var(--color-blue-900);
-  --brand-950: var(--color-blue-950);
+  --destaque: #1b5fc1; --destaque-forte: #154d9f; --sobre-destaque: #ffffff; --destaque-texto: #1a52a5; --destaque-suave: #dce9fb;
+  --m-dest-1: #8ab8ff; --m-dest-2: #4a86e8; --m-dest-3: #2a5fb8;
 }
 [data-accent="violet"] {
-  --brand-50: var(--color-violet-50);
-  --brand-100: var(--color-violet-100);
-  --brand-200: var(--color-violet-200);
-  --brand-300: var(--color-violet-300);
-  --brand-400: var(--color-violet-400);
-  --brand-500: var(--color-violet-500);
-  --brand-600: var(--color-violet-600);
-  --brand-700: var(--color-violet-700);
-  --brand-800: var(--color-violet-800);
-  --brand-900: var(--color-violet-900);
-  --brand-950: var(--color-violet-950);
+  --destaque: #6746cc; --destaque-forte: #5535b4; --sobre-destaque: #ffffff; --destaque-texto: #5637b5; --destaque-suave: #e9e2fb;
+  --m-dest-1: #c3a8ff; --m-dest-2: #9270ea; --m-dest-3: #6a49c4;
 }
 [data-accent="emerald"] {
-  --brand-50: var(--color-emerald-50);
-  --brand-100: var(--color-emerald-100);
-  --brand-200: var(--color-emerald-200);
-  --brand-300: var(--color-emerald-300);
-  --brand-400: var(--color-emerald-400);
-  --brand-500: var(--color-emerald-500);
-  --brand-600: var(--color-emerald-600);
-  --brand-700: var(--color-emerald-700);
-  --brand-800: var(--color-emerald-800);
-  --brand-900: var(--color-emerald-900);
-  --brand-950: var(--color-emerald-950);
+  --destaque: #1f7a4d; --destaque-forte: #17633d; --sobre-destaque: #ffffff; --destaque-texto: #165f3b; --destaque-suave: #d6f0e2;
+  --m-dest-1: #9be08f; --m-dest-2: #58b56c; --m-dest-3: #2f8650;
 }
 [data-accent="rose"] {
-  --brand-50: var(--color-rose-50);
-  --brand-100: var(--color-rose-100);
-  --brand-200: var(--color-rose-200);
-  --brand-300: var(--color-rose-300);
-  --brand-400: var(--color-rose-400);
-  --brand-500: var(--color-rose-500);
-  --brand-600: var(--color-rose-600);
-  --brand-700: var(--color-rose-700);
-  --brand-800: var(--color-rose-800);
-  --brand-900: var(--color-rose-900);
-  --brand-950: var(--color-rose-950);
+  --destaque: #bf2f68; --destaque-forte: #a32256; --sobre-destaque: #ffffff; --destaque-texto: #a32256; --destaque-suave: #fbdde8;
+  --m-dest-1: #ffa9c8; --m-dest-2: #ec6c9b; --m-dest-3: #c23f73;
 }
 
-/* ── Peles da barra lateral (v12) ──
-   escura: a barra vira uma ilha do tema escuro (`.dark` no <aside>, então os componentes usam
-   as próprias variantes dark: da Tremor);
-   colorida: o mesmo, mais a escala de cinza REMAPEADA para a escala do destaque — os
-   utilitários do Tailwind v4 leem var(--color-gray-*), então tudo dentro da barra (seletor
-   de curso, busca, links, perfil) passa a desenhar em tons da cor escolhida. Contrastes:
-   brand-200 sobre brand-800 ≥ 5,42:1 e branco sobre brand-800 ≥ 7,35:1 nas cinco paletas. */
-.sb-dark {
-  background-color: var(--color-gray-950);
+/* ── escuro: o campus à noite ───────────────────────────────────────────── */
+.dark {
+  color-scheme: dark;
+  --fundo: #010f20; --plano: #071f3d; --plano2: #0b2748;
+  --tinta: #e8eef6; --tinta2: #a9b8cc; --linha: #2f5a8e; --linha2: #17395f;
+
+  --luz: #f2b632;      --luz-texto: #f6cb6b;      --luz-suave: #35301f;
+  --cursando: #3fd0e0; --cursando-texto: #7ae1ec; --cursando-suave: #0b3b52;
+  --simulada: #9b7bea; --simulada-texto: #c3b0ff; --simulada-suave: #26305f;
+  --co: #5b9dff;       --co-texto: #9cc4ff;       --co-suave: #123664;
+  --trava: #5c7087;    --trava-texto: #a9b8cc;    --trava-suave: #122c4a;
+  --ok: #4cc38a;       --ok-texto: #7cdbad;       --ok-suave: #0d3b41;
+  --aviso: #f08c2e;    --aviso-texto: #f9b679;    --aviso-suave: #37302b;
+  --perigo: #f0616a;   --perigo-texto: #ff9ea4;   --perigo-suave: #382a41;
+
+  --serie-nc: #1e9cc4; --serie-neo: #c77a1e; --serie-opt: #7d6be0; --serie-nl: #3f9b4b; --serie-ac: #d14f8c;
+
+  --m-conc-1: #6e8ba8; --m-conc-2: #4a6785; --m-conc-3: #2f4a67;
+  --m-esc-1: #24507d;  --m-esc-2: #133259;  --m-esc-3: #0a2242;
+  --m-vidro-1: #6fd3e8; --m-vidro-2: #3aa3bd; --m-vidro-3: #23758c;
+  --m-papel-1: #e8eef6; --m-papel-2: #c0ccd9; --m-papel-3: #93a4b6;
+  --m-madeira-1: #b07a48; --m-madeira-2: #8a5a30; --m-madeira-3: #653f1f;
+  --m-metal-1: #8397ac; --m-metal-2: #5c7087; --m-metal-3: #3f5268;
+  --m-verde-1: #6db552; --m-verde-2: #478c3a; --m-verde-3: #2e6630;
+  --m-rubro-1: #f36a60; --m-rubro-2: #c93e45; --m-rubro-3: #93262f;
+  --m-terra-1: #6b4530; --m-terra-2: #533424; --m-terra-3: #3e2519;
+  --m-tela: #04162d; --m-sombra: rgb(0 8 20 / 0.45);
+
+  --destaque: #e8b04a; --destaque-forte: #f3c368; --sobre-destaque: #01172f;
+  --destaque-texto: #f0c878; --destaque-suave: #2e2f27;
+  --m-dest-1: #ffc44d; --m-dest-2: #de9a20; --m-dest-3: #af740c;
 }
-.sb-color {
-  --color-gray-50: #ffffff;
-  --color-gray-100: var(--brand-50);
-  --color-gray-200: var(--brand-100);
-  --color-gray-300: var(--brand-200);
-  --color-gray-400: var(--brand-200);
-  --color-gray-500: var(--brand-200);
-  --color-gray-600: var(--brand-300);
-  --color-gray-700: var(--brand-600);
-  --color-gray-800: var(--brand-700);
-  --color-gray-900: color-mix(in srgb, var(--brand-950) 45%, var(--brand-800));
-  --color-gray-950: var(--brand-900);
-  background-color: var(--brand-800);
-  background-image:
-    radial-gradient(120% 60% at 0% 0%, color-mix(in srgb, var(--brand-500) 55%, transparent), transparent 70%),
-    linear-gradient(180deg, var(--brand-800), var(--brand-950));
+.dark[data-accent="blue"] {
+  --destaque: #72b0ff; --destaque-forte: #93c3ff; --sobre-destaque: #01172f; --destaque-texto: #9cc7ff; --destaque-suave: #12335f;
+  --m-dest-1: #7fb2ff; --m-dest-2: #3f7bdc; --m-dest-3: #2857a6;
 }
-/* na barra colorida o item ativo vira "pílula" branca translúcida (texto branco: ≥ 5,45:1) */
-.sb-color [aria-current="page"] {
-  color: #fff;
-  background-color: rgb(255 255 255 / 0.14);
+.dark[data-accent="violet"] {
+  --destaque: #ae95ff; --destaque-forte: #c3b0ff; --sobre-destaque: #01172f; --destaque-texto: #c3b0ff; --destaque-suave: #242c5c;
+  --m-dest-1: #b79bff; --m-dest-2: #8261d8; --m-dest-3: #5b3fae;
 }
-
-/* `inline` é obrigatório: sem ele o Tailwind resolve a cor no build e os utilitários
-   com opacidade (bg-muted/60) congelam no valor de um dos temas. */
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --color-card: var(--card);
-  --color-card-foreground: var(--card-foreground);
-  --color-popover: var(--popover);
-  --color-muted: var(--muted);
-  --color-muted-foreground: var(--muted-foreground);
-  --color-subtle-foreground: var(--subtle-foreground);
-  --color-border: var(--border);
-  --color-input: var(--input);
-  --color-primary: var(--primary);
-  --color-primary-foreground: var(--primary-foreground);
-  --color-accent-fill: var(--accent-fill);
-  --color-ring: var(--brand-500);
-
-  /* v12: a escala do destaque (bg-brand-600, text-brand-700, ring-brand-500/30…) */
-  --color-brand-50: var(--brand-50);
-  --color-brand-100: var(--brand-100);
-  --color-brand-200: var(--brand-200);
-  --color-brand-300: var(--brand-300);
-  --color-brand-400: var(--brand-400);
-  --color-brand-500: var(--brand-500);
-  --color-brand-600: var(--brand-600);
-  --color-brand-700: var(--brand-700);
-  --color-brand-800: var(--brand-800);
-  --color-brand-900: var(--brand-900);
-  --color-brand-950: var(--brand-950);
-
-  --color-done: var(--done);
-  --color-avail: var(--avail);
-  --color-co: var(--co);
-  --color-lock: var(--lock);
-  --color-sim: var(--sim);
-  --color-danger: var(--danger);
-
-  /* apelidos das versões antigas (ainda usados em páginas e testes) */
-  --color-sun: var(--avail);
-  --color-ember: var(--danger);
-  --color-dusk: var(--sim);
-  --color-savanna: var(--done);
-  --color-jenipapo: var(--co);
-  --color-sidebar-foreground: var(--foreground);
-
-  --font-sans: var(--font-inter), ui-sans-serif, system-ui, "Segoe UI", sans-serif;
-  --font-display: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
-  --font-geist: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
-  --font-mono: ui-monospace, "SF Mono", "Cascadia Code", Consolas, monospace;
+.dark[data-accent="emerald"] {
+  --destaque: #5bcf98; --destaque-forte: #80deb2; --sobre-destaque: #01172f; --destaque-texto: #80deb2; --destaque-suave: #0d3b41;
+  --m-dest-1: #86d87c; --m-dest-2: #47a05b; --m-dest-3: #2a7345;
+}
+.dark[data-accent="rose"] {
+  --destaque: #f583a9; --destaque-forte: #ffa1c0; --sobre-destaque: #01172f; --destaque-texto: #ffa1c0; --destaque-suave: #342a4a;
+  --m-dest-1: #ff94ba; --m-dest-2: #d9578a; --m-dest-3: #a93663;
 }
 
-/* ── Animações dos componentes Tremor (lista do template-solar, já em Tailwind v4) ── */
-@theme {
-  --animate-hide: hide 150ms cubic-bezier(0.16, 1, 0.3, 1);
-  --animate-slide-down-and-fade: slideDownAndFade 150ms cubic-bezier(0.16, 1, 0.3, 1);
-  --animate-slide-left-and-fade: slideLeftAndFade 150ms cubic-bezier(0.16, 1, 0.3, 1);
-  --animate-slide-up-and-fade: slideUpAndFade 150ms cubic-bezier(0.16, 1, 0.3, 1);
-  --animate-slide-right-and-fade: slideRightAndFade 150ms cubic-bezier(0.16, 1, 0.3, 1);
-  --animate-dialog-overlay-show: dialogOverlayShow 150ms cubic-bezier(0.16, 1, 0.3, 1);
-  --animate-dialog-content-show: dialogContentShow 150ms cubic-bezier(0.16, 1, 0.3, 1);
-  --animate-drawer-slide-left-and-fade: drawerSlideLeftAndFade 150ms cubic-bezier(0.16, 1, 0.3, 1);
-  --animate-drawer-slide-right-and-fade: drawerSlideRightAndFade 150ms ease-in;
-  --animate-dashes: dashes 0.8s linear infinite;
-  --animate-hover: hover 4s cubic-bezier(0.45, 0, 0.55, 1) infinite;
-
-  @keyframes hide { from { opacity: 1; } to { opacity: 0; } }
-  @keyframes slideDownAndFade { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: translateY(0); } }
-  @keyframes slideLeftAndFade { from { opacity: 0; transform: translateX(6px); } to { opacity: 1; transform: translateX(0); } }
-  @keyframes slideUpAndFade { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
-  @keyframes slideRightAndFade { from { opacity: 0; transform: translateX(-6px); } to { opacity: 1; transform: translateX(0); } }
-  @keyframes dialogOverlayShow { from { opacity: 0; } to { opacity: 1; } }
-  /* No v4 o `-translate-x-1/2` do diálogo usa a PROPRIEDADE `translate` (não `transform`).
-     A keyframe original animava `transform: translate(-50%, …)`, que se somava ao
-     posicionamento e fazia o diálogo pular ao abrir. Aqui ela anima a mesma propriedade. */
-  @keyframes dialogContentShow {
-    from { opacity: 0; translate: -50% -45%; scale: 0.95; }
-    to { opacity: 1; translate: -50% -50%; scale: 1; }
-  }
-  @keyframes drawerSlideLeftAndFade { from { opacity: 0; transform: translateX(50%); } to { opacity: 1; transform: translateX(0); } }
-  @keyframes drawerSlideRightAndFade { from { opacity: 1; transform: translateX(0); } to { opacity: 0; transform: translateX(50%); } }
-  @keyframes dashes { 0% { stroke-dashoffset: -7; } 100% { stroke-dashoffset: 0; } }
-  @keyframes hover { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-10px); } }
+/* peles do trilho */
+[data-sidebar="dark"] { --trilho: #01172f; --trilho-tinta: #a9b8cc; --trilho-linha: #01172f; }
+.dark[data-sidebar="dark"] { --trilho: #000812; --trilho-linha: #17395f; }
+[data-sidebar="color"] {
+  --trilho: var(--destaque); --trilho-tinta: var(--sobre-destaque); --trilho-linha: var(--linha);
+  --trilho-ativo: var(--tinta); --trilho-ativo-tinta: var(--plano);
 }
+.dark[data-sidebar="color"] { --trilho-ativo: #01172f; --trilho-ativo-tinta: #e8eef6; }
 
 @layer base {
-  *,
-  ::after,
-  ::before,
-  ::backdrop,
-  ::file-selector-button {
-    border-color: var(--color-border);
-  }
-  html {
-    @apply bg-background;
-  }
-  body {
-    @apply bg-background text-foreground font-sans antialiased;
-  }
-  ::selection {
-    @apply bg-brand-100 text-brand-800;
-  }
-  .dark ::selection {
-    @apply bg-brand-500/30 text-brand-50;
-  }
-  h1 {
-    @apply text-lg font-semibold text-gray-900 sm:text-xl dark:text-gray-50;
-  }
-  h2 {
-    @apply text-base font-semibold text-gray-900 dark:text-gray-50;
-  }
-  code {
-    @apply rounded-sm bg-gray-100 px-1.5 py-0.5 font-mono text-[0.85em] text-gray-900 dark:bg-gray-800 dark:text-gray-50;
-  }
+  * { border-color: var(--linha2); }
+  html { -webkit-tap-highlight-color: transparent; }
+  body { background: var(--fundo); color: var(--tinta); font-size: 1rem; line-height: 1.5; font-family: var(--font-sans); }
+  h1, h2, h3, h4 { font-family: var(--font-placa); font-weight: 600; line-height: 1.15; text-wrap: balance; }
+  button, [role="button"], summary { cursor: pointer; }
+  button:disabled { cursor: not-allowed; }
+  ::selection { background: var(--destaque); color: var(--sobre-destaque); }
+  :focus-visible { outline: 3px solid var(--destaque-texto); outline-offset: 2px; }
+  a { text-underline-offset: 0.2em; }
 }
 
-@layer components {
-  /* título de bloco (as páginas que o usam inline pedem `!mb-0`) */
-  .section-label {
-    @apply mb-4 text-sm font-semibold text-gray-900 dark:text-gray-50;
+/* ── forma: canto chanfrado (superior esquerdo + inferior direito) ──────────
+   `corner-shape: bevel` onde existe; nos outros, recorte com a diagonal pintada
+   na cor da borda (--borda), para o contorno não sumir na quina. */
+@utility chanfro {
+  --c: 10px;
+  border-radius: var(--c) 0 var(--c) 0;
+  corner-shape: bevel;
+}
+@utility chanfro-p { --c: 6px; border-radius: var(--c) 0 var(--c) 0; corner-shape: bevel; }
+@utility chanfro-g { --c: 18px; border-radius: var(--c) 0 var(--c) 0; corner-shape: bevel; }
+@utility chanfro-topo { --c: 8px; border-radius: var(--c) 0 0 0; corner-shape: bevel; }
+@supports not (corner-shape: bevel) {
+  /* sem contorno próprio, a quina não herda a cor do contorno do bloco de fora */
+  .chanfro:not(.borda), .chanfro-p:not(.borda), .chanfro-g:not(.borda) { --borda: transparent; }
+  .chanfro, .chanfro-p, .chanfro-g {
+    border-radius: 0;
+    clip-path: polygon(var(--c) 0, 100% 0, 100% calc(100% - var(--c)), calc(100% - var(--c)) 100%, 0 100%, 0 var(--c));
+    background-image:
+      linear-gradient(135deg, var(--borda, transparent) calc(var(--c) * 0.7071 + 1.5px), transparent 0),
+      linear-gradient(315deg, var(--borda, transparent) calc(var(--c) * 0.7071 + 1.5px), transparent 0);
+    background-origin: border-box;
   }
-  .eyebrow {
-    @apply text-sm font-medium text-gray-500 dark:text-gray-400;
-  }
-  .num {
-    @apply tabular-nums;
-  }
-  /* v12: brilho que corre (em vez do pulso) — o mesmo cinza da Tremor por baixo */
-  .skeleton {
-    @apply rounded-md bg-gray-100 dark:bg-gray-800;
-    background-image: linear-gradient(90deg, transparent 0%, rgb(255 255 255 / 0.55) 50%, transparent 100%);
-    background-size: 200% 100%;
-    background-repeat: no-repeat;
-    animation: shimmer 1.4s ease-in-out infinite;
-  }
-  .dark .skeleton {
-    background-image: linear-gradient(90deg, transparent 0%, rgb(255 255 255 / 0.06) 50%, transparent 100%);
-  }
-  /* grafismos do template-solar trazidos para dentro do app (v12) */
-  .hatch {
-    background-image: repeating-linear-gradient(-45deg, currentColor 0 1px, transparent 1px 7px);
-  }
-  .dot-grid {
-    background-image: radial-gradient(currentColor 1px, transparent 1.2px);
-    background-size: 14px 14px;
-  }
-  /* a máscara radial do template-solar (fundo "Game of Life" do herói) */
-  .mask {
-    mask-image: radial-gradient(rgba(0, 0, 0, 1) 0%, transparent 80%);
-  }
+  .chanfro:focus-visible, .chanfro-p:focus-visible, .chanfro-g:focus-visible { outline-offset: -4px; }
+  .chanfro-topo { border-radius: 0; clip-path: polygon(var(--c) 0, 100% 0, 100% 100%, 0 100%, 0 var(--c)); }
+}
+@utility borda { border: 1.5px solid var(--linha); --borda: var(--linha); }
+@utility borda-fina { border: 1px solid var(--linha2); --borda: var(--linha2); }
+
+/* ── grafismos ─────────────────────────────────────────────────────────── */
+@utility pixelado { image-rendering: pixelated; }
+/** hachura das coisas bloqueadas ou desligadas */
+@utility hachura {
+  background-image: repeating-linear-gradient(135deg, var(--trava) 0 1.5px, transparent 1.5px 6px);
+}
+/** régua de tiques (relógio do dia, eixos) */
+@utility regua {
+  background-image: linear-gradient(90deg, var(--linha) 0 1.5px, transparent 0);
+  background-repeat: repeat-x;
 }
 
-/* Entrada do herói do site: o efeito do <Fade> do Solar (opacidade + 16px + desfoque),
-   feito em CSS em vez de `motion`. Termina SEMPRE visível — mesmo sem JavaScript. */
-@keyframes fadeBlurUp {
-  from { opacity: 0; transform: translateY(16px); filter: blur(4px); }
-  to { opacity: 1; transform: none; filter: blur(0); }
-}
-.fade-in {
-  animation: fadeBlurUp 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-/* linhas que correm pelas trilhas do chip (gridMovingLine do Solar) */
-@keyframes gridMovingLine {
-  0% { transform: translateX(100%); opacity: 0; }
-  20% { opacity: 1; }
-  100% { transform: translateX(-100%); opacity: 1; }
-}
-/* pontos do divisor de seção (FeatureDivider do Solar referencia `wave`) */
-@keyframes wave {
-  0%, 100% { transform: translateY(0); opacity: 0.6; }
-  50% { transform: translateY(-2px); opacity: 1; }
-}
-/* usadas por animações arbitrárias do site (animate-[ping_7s_…], animate-[spin_8s_…]):
-   o Tailwind só emite as keyframes padrão quando `animate-ping`/`animate-spin` aparece */
-@keyframes spin { to { transform: rotate(360deg); } }
-@keyframes ping { 75%, 100% { transform: scale(2); opacity: 0; } }
-/* pulso do chip central (substitui as variantes de `motion` do ChipViz) */
-@keyframes chipPulse {
-  0%, 100% { scale: 1; }
-  20% { scale: var(--pulse, 1.06); }
-}
+/* carregando: três quadrados em passo */
+.passos { display: inline-flex; gap: 3px; }
+.passos > i { width: 6px; height: 6px; background: currentColor; opacity: 0.25; animation: passo 900ms steps(1) infinite; }
+.passos > i:nth-child(2) { animation-delay: 300ms; }
+.passos > i:nth-child(3) { animation-delay: 600ms; }
+/* bloco ainda sem dados */
+.vago { background: repeating-linear-gradient(135deg, var(--linha2) 0 2px, transparent 2px 10px); border: 1px solid var(--linha2); min-height: 2.5rem; }
 
-/* ── Movimento v12 ── tudo desligado por prefers-reduced-motion (bloco abaixo) ── */
-@keyframes shimmer { from { background-position: 150% 0; } to { background-position: -50% 0; } }
-/* barras crescem ao aparecer (a largura final vem do style inline; mudanças depois usam a
-   transição de largura) */
-@keyframes growX { from { transform: scaleX(0); } to { transform: scaleX(1); } }
-.bar-grow {
-  transform-origin: left center;
-  animation: growX 0.9s cubic-bezier(0.22, 1, 0.36, 1) both;
-  transition: width 0.6s cubic-bezier(0.22, 1, 0.36, 1);
-}
-@keyframes growY { from { transform: scaleY(0); } to { transform: scaleY(1); } }
-.bar-grow-y {
-  transform-origin: center bottom;
-  animation: growY 0.8s cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-/* anel e linhas que se desenham: o comprimento total vem em --len */
-@keyframes draw { from { stroke-dashoffset: var(--len); } }
-.draw {
-  animation: draw 1.1s cubic-bezier(0.22, 1, 0.36, 1) both;
-  transition: stroke-dashoffset 0.6s cubic-bezier(0.22, 1, 0.36, 1);
-}
-/* entrada em cascata dos filhos (cartões de uma grade, itens de lista).
-   `backwards`, NÃO `both`: com o transform "preenchido" depois do fim, o Chrome continua
-   tratando o elemento como transformado — e ele vira o bloco de contenção dos filhos
-   `position: fixed` (a barra de comandos em lote foi parar 1.200 px abaixo da tela). */
-@keyframes fadeUp { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
-.stagger > * { animation: fadeUp 0.5s cubic-bezier(0.22, 1, 0.36, 1) backwards; }
-.stagger > :nth-child(2) { animation-delay: 50ms; }
-.stagger > :nth-child(3) { animation-delay: 100ms; }
-.stagger > :nth-child(4) { animation-delay: 150ms; }
-.stagger > :nth-child(5) { animation-delay: 200ms; }
-.stagger > :nth-child(6) { animation-delay: 250ms; }
-.stagger > :nth-child(7) { animation-delay: 300ms; }
-.stagger > :nth-child(8) { animation-delay: 350ms; }
-.stagger > :nth-child(n + 9) { animation-delay: 400ms; }
-/* troca de página: o conteúdo entra subindo de leve */
-.page-enter { animation: fadeUp 0.4s cubic-bezier(0.22, 1, 0.36, 1) backwards; }
-/* ponto "ao vivo" do monitor */
-@keyframes livePing { 75%, 100% { transform: scale(2.4); opacity: 0; } }
-.live-dot { position: relative; display: inline-flex; width: 0.5rem; height: 0.5rem; border-radius: 9999px; background: currentColor; }
-.live-dot::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: currentColor; animation: livePing 1.6s cubic-bezier(0, 0, 0.2, 1) infinite; }
-/* flutuação lenta dos elementos decorativos */
-@keyframes floaty { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
-.floaty { animation: floaty 6s ease-in-out infinite; }
+@keyframes passo { 0%, 33% { opacity: 1; } 34%, 100% { opacity: 0.25; } }
+@keyframes abrir { from { opacity: 0; transform: translateY(-4px); } }
+@keyframes gaveta { from { transform: translateX(24px); opacity: 0; } }
+@keyframes folha { from { transform: translateY(24px); opacity: 0; } }
+@keyframes veu { from { opacity: 0; } }
+@keyframes acender { 0% { opacity: 0; } 40% { opacity: 1; } 55% { opacity: 0.35; } 100% { opacity: 1; } }
+@keyframes florir { from { transform: scale(0); } }
+@keyframes piscar { 50% { opacity: 0.45; } }
+@keyframes correr { to { stroke-dashoffset: -24; } }
+@keyframes passear { 0% { transform: translateX(0) scaleX(1); } 48% { transform: translateX(var(--ate)) scaleX(1); } 50% { transform: translateX(var(--ate)) scaleX(-1); } 98% { transform: translateX(0) scaleX(-1); } 100% { transform: translateX(0) scaleX(1); } }
+@keyframes trotar { 50% { transform: translateY(-1px); } }
+
+.jan-acende { animation: acender 420ms steps(6) backwards; }
+.jan-pisca { animation: piscar 2.4s steps(2) infinite; }
+.flor-abre { transform-box: fill-box; transform-origin: center; animation: florir 360ms var(--ease-seco) backwards; }
+.fio-vivo { stroke-dasharray: 6 6; animation: correr 900ms linear infinite; }
 
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
-  }
+  *, *::before, *::after { animation-duration: 1ms !important; animation-delay: 0ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; scroll-behavior: auto !important; }
 }
+@media print {
+  nav, [data-sem-impressao] { display: none !important; }
+}
+
+/* janelas do prédio (components/arte/predio) */
+:root {
+  --jan-vao: #44586e; --jan-luz: #ffc53d; --jan-luz2: #ffe08a; --jan-cursando: #38bdd6; --jan-simulada: #a98cf0; --jan-ponto: #ffffff;
+  --jan-vidro: #e3f4f9; --jan-reflexo: #ffffff; --jan-co: #8db6f7; --jan-fechada: #7e8fa1; --jan-ripa: #62748a;
+}
+.dark {
+  --jan-vao: #061a33; --jan-luz: #ffc44d; --jan-luz2: #ffe39a; --jan-cursando: #3fd0e0; --jan-simulada: #8f70e6; --jan-ponto: #e8eef6;
+  --jan-vidro: #2b5a86; --jan-reflexo: #4b7ca9; --jan-co: #3f73c4; --jan-fechada: #17304d; --jan-ripa: #0b2039;
+}
+
+/* controle deslizante: trilho de tiques e um puxador em losango */
+.corredica { appearance: none; height: 2rem; background: transparent; cursor: pointer; }
+.corredica::-webkit-slider-runnable-track { height: 14px; background: repeating-linear-gradient(90deg, var(--linha) 0 1.5px, transparent 1.5px calc(100% / 61)) , var(--trava-suave); border-bottom: 1.5px solid var(--linha); }
+.corredica::-moz-range-track { height: 14px; background: var(--trava-suave); border-bottom: 1.5px solid var(--linha); }
+.corredica::-webkit-slider-thumb { appearance: none; width: 26px; height: 26px; margin-top: -7px; background: var(--destaque); border: 2px solid var(--linha); transform: rotate(45deg); }
+.corredica::-moz-range-thumb { width: 22px; height: 22px; border-radius: 0; background: var(--destaque); border: 2px solid var(--linha); transform: rotate(45deg); }

@@ -1,49 +1,50 @@
 "use client";
 
-// Ajustes > Aparência (v12): cor de destaque e pele da barra lateral. A escolha vale na hora
-// (o <html> troca de data-accent/data-sidebar) e é salva na conta, como o tema.
+// Ajustes > Aparência: cor de destaque e pele do trilho. A escolha vale na hora (o <html>
+// troca de data-accent/data-sidebar) e é salva na conta, como o tema.
 import toast from "react-hot-toast";
-import { RiCheckLine } from "@remixicon/react";
+import { Botao, Etiqueta, Icone, Losangos, Medidor } from "@/components/kit";
 import { me } from "@/lib/api/endpoints";
+import type { Accent, SidebarStyle } from "@/lib/api/types";
+import { ACCENTS, SIDEBARS, applyAppearance, useAppearance } from "@/lib/appearance";
 import { useAuth } from "@/lib/auth-store";
 import { reportError } from "@/lib/monitoring";
-import { ACCENTS, SIDEBARS, applyAppearance, useAppearance } from "@/lib/appearance";
 import { cx } from "@/lib/utils";
-import type { Accent, SidebarStyle } from "@/lib/api/types";
-import { ProgressBar } from "@/components/tremor/ProgressBar";
-import { Badge } from "@/components/tremor/Badge";
-import { Button } from "@/components/tremor/Button";
 
-function save(patch: { accent?: Accent; sidebar?: SidebarStyle }, patchUser: (p: object) => void) {
-  applyAppearance(patch);
-  patchUser(patch);
-  me.updateSettings(patch).then(() => toast.success("Aparência salva na sua conta.")).catch((e) => {
-    reportError(e);
-    toast.error("Não foi possível salvar — a escolha vale só neste navegador por enquanto.");
-  });
+function useSalvar() {
+  const patchUser = useAuth((s) => s.patchUser);
+  return (patch: { accent?: Accent; sidebar?: SidebarStyle }) => {
+    applyAppearance(patch);
+    patchUser(patch);
+    me.updateSettings(patch).then(() => toast.success("Aparência salva na sua conta.")).catch((e) => {
+      reportError(e);
+      toast.error("Não salvou na conta. Por enquanto, a escolha vale só neste navegador.");
+    });
+  };
+}
+
+/** Uma flor de ipê vista de frente: cinco pétalas iguais em volta do miolo. */
+function Flor({ cor }: { cor: string }) {
+  return (
+    <svg viewBox="-20 -20 40 40" aria-hidden="true" className="size-12">
+      {[0, 72, 144, 216, 288].map((g) => <path key={g} transform={`rotate(${g})`} d="M0-3C-9-6-10-17-4-18-2-18.5-1-17 0-15.5 1-17 2-18.5 4-18 10-17 9-6 0-3z" style={{ fill: cor, stroke: "var(--linha)" }} strokeWidth="1.2" />)}
+      <circle r="3.6" fill="#7a4a12" />
+    </svg>
+  );
 }
 
 export function AccentPicker() {
   const { accent } = useAppearance();
-  const patchUser = useAuth((s) => s.patchUser);
+  const salvar = useSalvar();
   return (
-    <div role="radiogroup" aria-label="Cor de destaque" className="flex flex-wrap gap-3">
+    <div role="radiogroup" aria-label="Cor de destaque" className="flex flex-wrap gap-2">
       {ACCENTS.map((a) => {
-        const on = accent === a.value;
+        const atual = accent === a.value;
         return (
-          <button key={a.value} type="button" role="radio" aria-checked={on} aria-label={a.label}
-            onClick={() => save({ accent: a.value }, patchUser)}
-            className={cx(
-              "group flex flex-col items-center gap-1.5 rounded-lg p-1.5 text-xs font-medium text-gray-700 transition dark:text-gray-300",
-              "outline-brand-500 focus-visible:outline-2 focus-visible:outline-offset-2",
-            )}>
-            <span className={cx(
-              "grid size-11 place-items-center rounded-full shadow-sm ring-offset-2 transition group-hover:scale-105 dark:ring-offset-gray-950",
-              a.swatch, on ? "ring-2 ring-gray-900 dark:ring-gray-50" : "ring-0",
-            )}>
-              {on && <RiCheckLine className="size-5 text-white" aria-hidden="true" />}
-            </span>
-            {a.label}
+          <button key={a.value} type="button" role="radio" aria-checked={atual} aria-label={a.label} onClick={() => salvar({ accent: a.value })}
+            className={cx("chanfro flex w-22 flex-col items-center gap-1.5 border-[1.5px] px-2 pt-3 pb-2 font-medium transition-colors", atual ? "border-linha bg-destaque-suave" : "border-transparent hover:bg-plano2")}>
+            <Flor cor={a.amostra} />
+            <span className="flex items-center gap-1">{atual && <Icone nome="certo" className="size-4" />}{a.label}</span>
           </button>
         );
       })}
@@ -51,66 +52,34 @@ export function AccentPicker() {
   );
 }
 
-/** Miniatura de cada pele da barra lateral, desenhada com as mesmas classes da barra real. */
-function SidebarThumb({ style }: { style: SidebarStyle }) {
-  const bar = style === "light"
-    ? "bg-white border-gray-200 dark:bg-gray-950 dark:border-gray-800"
-    : style === "dark" ? "dark sb-dark border-gray-800" : "dark sb-color border-white/10";
+/** Miniatura do trilho, pintada com as mesmas variáveis do trilho de verdade. */
+function Miniatura({ pele }: { pele: SidebarStyle }) {
+  const clara = pele === "light" ? { "--trilho": "var(--plano)", "--trilho-tinta": "var(--tinta2)", "--trilho-ativo": "var(--destaque)", "--trilho-linha": "var(--linha)" } as React.CSSProperties : undefined;
   return (
-    <div className="flex h-20 w-full overflow-hidden rounded-md border border-gray-200 bg-gray-50 dark:border-gray-800 dark:bg-gray-900" aria-hidden="true">
-      <div className={cx("flex w-1/3 flex-col gap-1.5 border-r p-2", bar)}>
-        <span className="h-2 w-8 rounded-sm bg-gray-300 dark:bg-gray-700" />
-        <span className="h-1.5 w-10 rounded-sm bg-brand-600 dark:bg-brand-400" />
-        <span className="h-1.5 w-7 rounded-sm bg-gray-200 dark:bg-gray-800" />
-        <span className="h-1.5 w-9 rounded-sm bg-gray-200 dark:bg-gray-800" />
-      </div>
-      <div className="flex flex-1 flex-col gap-1.5 p-2">
-        <span className="h-2 w-14 rounded-sm bg-gray-300 dark:bg-gray-700" />
-        <span className="h-1.5 w-full rounded-full bg-gray-200 dark:bg-gray-800"><span className="block h-full w-2/3 rounded-full bg-brand-600 dark:bg-brand-500" /></span>
-        <span className="h-1.5 w-3/4 rounded-full bg-gray-200 dark:bg-gray-800" />
-      </div>
-    </div>
+    <span aria-hidden="true" data-sidebar={pele} style={clara} className="flex h-14 w-20 shrink-0 border-[1.5px] border-linha bg-fundo">
+      <span className="flex w-5 flex-col items-center gap-1 border-r-[1.5px] border-(--trilho-linha) bg-(--trilho) py-1.5">
+        <i className="h-2 w-3.5 bg-(--trilho-ativo)" /><i className="h-1 w-2.5 bg-(--trilho-tinta)" /><i className="h-1 w-2.5 bg-(--trilho-tinta)" /><i className="h-1 w-2.5 bg-(--trilho-tinta)" />
+      </span>
+      <span className="flex-1 space-y-1 p-1.5"><i className="block h-4 bg-plano" /><i className="block h-1.5 w-2/3 bg-linha2" /><i className="block h-1.5 bg-linha2" /></span>
+    </span>
   );
 }
 
 export function SidebarPicker() {
   const { sidebar } = useAppearance();
-  const patchUser = useAuth((s) => s.patchUser);
-  return (
-    <div role="radiogroup" aria-label="Barra lateral" className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-      {SIDEBARS.map((s) => {
-        const on = sidebar === s.value;
-        return (
-          <button key={s.value} type="button" role="radio" aria-checked={on} onClick={() => save({ sidebar: s.value }, patchUser)}
-            className={cx(
-              "flex flex-col gap-2 rounded-lg border p-2.5 text-left text-sm shadow-xs transition hover:-translate-y-0.5",
-              "outline-brand-500 focus-visible:outline-2 focus-visible:outline-offset-2",
-              on ? "border-brand-500 ring-1 ring-brand-500" : "border-gray-300 hover:bg-gray-50 dark:border-gray-800 dark:hover:bg-gray-900",
-            )}>
-            <SidebarThumb style={s.value} />
-            <span>
-              <span className="block font-medium text-gray-900 dark:text-gray-50">{s.label}</span>
-              <span className="block text-xs text-gray-500 dark:text-gray-400">{s.hint}</span>
-            </span>
-          </button>
-        );
-      })}
-    </div>
-  );
+  const salvar = useSalvar();
+  return <Losangos rotulo="Barra lateral" valor={sidebar} onChange={(v) => salvar({ sidebar: v })} opcoes={SIDEBARS.map((s) => ({ v: s.value, rotulo: s.label, dica: s.hint, antes: <Miniatura pele={s.value} /> }))} />;
 }
 
-/** Prévia ao vivo dos elementos que mudam com o destaque. */
+/** O que muda com o destaque, ao vivo. */
 export function AppearancePreview() {
   return (
-    <div className="rounded-lg border border-dashed border-gray-300 p-4 dark:border-gray-700">
-      <p className="text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">Prévia</p>
-      <div className="mt-3 flex flex-wrap items-center gap-3">
-        <Button type="button">Botão principal</Button>
-        <Button type="button" variant="secondary">Secundário</Button>
-        <Badge variant="default">Selo</Badge>
-        <a href="#aparencia" className="text-sm font-medium text-brand-700 underline-offset-4 hover:underline dark:text-brand-400">Um link</a>
-      </div>
-      <ProgressBar value={62} className="mt-4" />
+    <div className="mt-5 flex flex-wrap items-center gap-4 border-t border-linha2 pt-5">
+      <Botao>Botão principal</Botao>
+      <Botao variante="linha">Secundário</Botao>
+      <Etiqueta tom="destaque">Etiqueta</Etiqueta>
+      <a href="#aparencia" className="text-destaque-texto hover:underline">Um link</a>
+      <Medidor rotulo="Exemplo de medidor" pct={62} className="min-w-48 flex-1" />
     </div>
   );
 }

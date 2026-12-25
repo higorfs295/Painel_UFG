@@ -1,97 +1,80 @@
 "use client";
 
-// Recomendações (RF-07): disponíveis agora, ordenadas pelo quanto cada uma destrava
-// adiante — obrigatórias primeiro, depois o total transitivo.
-import { RiSparkling2Line } from "@remixicon/react";
+// Recomendações (RF-07): o que já pode ser cursado, ordenado pelo quanto cada disciplina libera
+// adiante (obrigatórias primeiro, depois o total transitivo).
+import { useState } from "react";
 import Link from "next/link";
 import toast from "react-hot-toast";
+import { Cena } from "@/components/arte/cena";
+import { Bloco, Botao, Carregando, Codigo, Falha, Vazio } from "@/components/kit";
+import { Exportar } from "@/components/painel/exportar";
+import { FichaDaDisciplina } from "@/components/painel/ficha";
 import { useCourseDetail, useRecommendations, useSetSubject } from "@/hooks/use-progress";
-import { Card, Chip, EmptyState, PageHead } from "@/components/ui";
-import { DataTable, type Column } from "@/components/ui/data-table";
-import { ExportButton, csvColumnsFrom } from "@/components/ui/export-button";
-import Button from "@/components/ui/button";
 import type { Recommendation } from "@/lib/api/types";
 
 export default function RecomendacoesPage() {
-  const { data, isLoading } = useRecommendations(24);
+  const { data: recs, isError, refetch } = useRecommendations(24);
   const { data: course } = useCourseDetail();
   const setSubject = useSetSubject();
-  const recs = data ?? [];
-  const top = recs.slice(0, 3);
-  const idBySeq = new Map(course?.subjects.map((s) => [s.seq, s.id]) ?? []);
+  const [aberta, setAberta] = useState<number | null>(null);
+  const idDe = new Map(course?.subjects.map((s) => [s.seq, s.id]) ?? []);
+  const max = Math.max(1, ...(recs ?? []).map((r) => r.tot));
 
-  // marca de verdade (antes o botão só levava para Disciplinas)
-  function enroll(r: Recommendation) {
-    const id = idBySeq.get(r.seq);
-    if (!id) return;
-    setSubject.mutate({ subjectId: id, state: "ENROLLED" }, {
-      onSuccess: () => toast.success(`${r.name} marcada como cursando.`),
-      onError: () => toast.error("Não foi possível marcar."),
-    });
-  }
-
-  const columns: Column<Recommendation>[] = [
-    { header: "Código", cell: (r) => <span className="font-mono text-xs">{r.code}</span>, value: (r) => r.code },
-    { header: "Disciplina", cell: (r) => <span className="font-medium text-gray-900 dark:text-gray-50">{r.name}</span>, value: (r) => r.name },
-    { header: "CH", align: "right", cell: (r) => <span className="tabular-nums">{r.hours} h</span>, value: (r) => r.hours },
-    { header: "Destrava (obrig.)", align: "right", value: (r) => `${r.tot} (${r.ob})`,
-      cell: (r) => <span className="tabular-nums"><b className="text-gray-900 dark:text-gray-50">{r.tot}</b> ({r.ob})</span> },
-  ];
-
-  if (isLoading) {
-    return (
-      <div className="flex flex-col gap-5">
-        <div className="skeleton h-16 w-72" />
-        <div className="grid gap-5 sm:grid-cols-3">
-          {[0, 1, 2].map((i) => <div key={i} className="skeleton h-44" />)}
-        </div>
-        <div className="skeleton h-72" />
-      </div>
-    );
+  function cursar(r: Recommendation) {
+    const id = idDe.get(r.seq);
+    if (id) setSubject.mutate({ subjectId: id, state: "ENROLLED" }, { onSuccess: () => toast.success(`${r.name} marcada como cursando.`), onError: () => toast.error("A marcação não foi salva.") });
   }
 
   return (
-    <div className="flex flex-col gap-5">
-      <PageHead eyebrow="planejamento" title="Recomendações" icon={RiSparkling2Line} tone="emerald">
-        <ExportButton name="recomendacoes" rows={recs} columns={csvColumnsFrom(columns)} />
-      </PageHead>
-      <p className="-mt-2 max-w-3xl text-sm text-gray-500 dark:text-gray-400">
-        Tudo aqui já está <b className="text-gray-900 dark:text-gray-50">disponível</b> para matrícula: os pré-requisitos
-        estão cumpridos. A ordem é pelo quanto cada disciplina libera adiante — priorizando as obrigatórias.
-      </p>
-
-      {recs.length === 0 ? (
-        <EmptyState>
-          Nenhuma disciplina disponível no momento. Marque o que já cursou em{" "}
-          <Link href="/painel/disciplinas" className="text-brand-700 hover:underline dark:text-brand-400">Disciplinas</Link>.
-        </EmptyState>
+    <>
+      <Cena peca="placas" titulo="Recomendações" descricao="Tudo aqui já tem os pré-requisitos cumpridos. A ordem é por quantas disciplinas cada uma libera, com as obrigatórias na frente."
+        acoes={<Exportar nome="recomendacoes" linhas={recs ?? []} colunas={[{ header: "Código", value: (r) => r.code }, { header: "Disciplina", value: (r) => r.name }, { header: "CH", value: (r) => r.hours }, { header: "Libera", value: (r) => r.tot }, { header: "Libera (obrigatórias)", value: (r) => r.ob }]} />} />
+      {isError ? <div className="mt-6"><Falha tentar={() => refetch()}>As recomendações não carregaram.</Falha></div> : !recs ? <Carregando className="mt-6 h-96" /> : recs.length === 0 ? (
+        <Bloco className="mt-6"><Vazio titulo="Nada disponível no momento" acao={<Botao asChild><Link href="/painel/disciplinas">Marcar o que já cursei</Link></Botao>} /></Bloco>
       ) : (
         <>
-          <div className="grid gap-5 sm:grid-cols-3">
-            {top.map((r, i) => (
-              <Card key={r.seq} className="flex flex-col">
-                <p className="text-sm text-gray-500 dark:text-gray-400">{i + 1}ª recomendação</p>
-                <h3 className="mt-1 font-semibold text-gray-900 dark:text-gray-50">{r.name}</h3>
-                <p className="mt-1 font-mono text-xs text-gray-500 dark:text-gray-400">{r.code} · {r.hours} h</p>
-                <div className="mt-4 flex flex-wrap gap-2">
-                  <Chip tone="avail">destrava {r.tot}</Chip>
-                  {r.ob > 0 && <Chip tone="done">{r.ob} obrigatória(s)</Chip>}
+          <ol className="mt-6 grid gap-6 md:grid-cols-3">
+            {recs.slice(0, 3).map((r, i) => (
+              <li key={r.seq} className="borda chanfro-g flex flex-col bg-plano p-5">
+                <Ramos total={r.tot} obrig={r.ob} />
+                <h2 className="mt-4 text-xl">{r.name}</h2>
+                <p className="mt-1 text-tinta2">{r.tot === 0 ? "Não libera outras." : `Libera ${r.tot} ${r.tot === 1 ? "disciplina" : "disciplinas"}, ${r.ob} ${r.ob === 1 ? "obrigatória" : "obrigatórias"}.`} São {r.hours}&nbsp;h.</p>
+                <div className="mt-auto flex flex-wrap gap-2 pt-5">
+                  <Botao variante={i === 0 ? "principal" : "linha"} tamanho="p" disabled={!idDe.get(r.seq) || setSubject.isPending} onClick={() => cursar(r)}>Marcar como cursando</Botao>
+                  <Botao variante="liso" tamanho="p" onClick={() => setAberta(r.seq)}>Ver ficha</Botao>
                 </div>
-                <div className="mt-auto pt-5">
-                  <Button size="sm" disabled={!idBySeq.get(r.seq) || setSubject.isPending} onClick={() => enroll(r)}>
-                    Marcar como cursando
-                  </Button>
-                </div>
-              </Card>
+              </li>
             ))}
-          </div>
-
-          <Card>
-            <h3 className="section-label">Todas as disponíveis</h3>
-            <DataTable rows={recs} columns={columns} keyOf={(r) => String(r.seq)} />
-          </Card>
+          </ol>
+          {recs.length > 3 && (
+            <Bloco className="mt-6" titulo="Também disponíveis" corpo="p-0">
+              <ol className="divide-y divide-linha2">
+                {recs.slice(3).map((r) => (
+                  <li key={r.seq} className="grid grid-cols-[1fr_auto] items-center gap-x-5 gap-y-1 px-5 py-2.5 sm:grid-cols-[1fr_14rem_auto]">
+                    <span className="min-w-0"><button type="button" onClick={() => setAberta(r.seq)} className="text-left font-medium hover:underline">{r.name}</button> <Codigo>{r.code}</Codigo> <span className="text-sm text-tinta2">{r.hours} h</span></span>
+                    <span className="flex items-center gap-3"><span className="hidden h-2.5 flex-1 bg-trava-suave sm:block"><span className="block h-full bg-destaque" style={{ width: `${(r.tot / max) * 100}%` }} /></span><span className="min-w-16 text-right text-sm whitespace-nowrap tabular-nums">libera {r.tot}</span></span>
+                    <Botao variante="linha" tamanho="p" className="col-span-2 sm:col-span-1" disabled={!idDe.get(r.seq) || setSubject.isPending} onClick={() => cursar(r)}>Cursando<span className="sr-only">: {r.name}</span></Botao>
+                  </li>
+                ))}
+              </ol>
+            </Bloco>
+          )}
         </>
       )}
-    </div>
+      <FichaDaDisciplina seq={aberta} onClose={() => setAberta(null)} onNavigate={setAberta} />
+    </>
+  );
+}
+
+/** Um nó que alimenta os outros: cheios = obrigatórias, vazados = optativas. */
+function Ramos({ total, obrig }: { total: number; obrig: number }) {
+  const n = Math.min(total, 24), col = 8, hex = (x: number, y: number, r: number) => `M${x - r} ${y}l${r / 2} ${-r * 0.87}h${r}l${r / 2} ${r * 0.87}-${r / 2} ${r * 0.87}h${-r}z`;
+  return (
+    <svg viewBox="0 0 260 74" aria-hidden="true" className="w-full max-w-80">
+      {n > 0 && <path d={`M37 37H56V${n > 16 ? 13 : n > 8 ? 25 : 37}M56 37V${n > 16 ? 61 : n > 8 ? 49 : 37}`} fill="none" style={{ stroke: "var(--destaque)" }} strokeWidth="3" />}
+      {Array.from({ length: Math.ceil(n / col) }, (_, l) => { const y = 37 + (l - (Math.ceil(n / col) - 1) / 2) * 24, q = Math.min(col, n - l * col); return <path key={l} d={`M56 ${y}H${76 + (q - 1) * 24}`} style={{ stroke: "var(--destaque)" }} strokeWidth="3" />; })}
+      {Array.from({ length: n }, (_, i) => { const l = Math.floor(i / col), y = 37 + (l - (Math.ceil(n / col) - 1) / 2) * 24; return <path key={i} d={hex(76 + (i % col) * 24, y, 9)} style={{ fill: i < obrig ? "var(--destaque)" : "var(--plano)", stroke: "var(--linha)" }} strokeWidth="1.5" />; })}
+      <path d={hex(20, 37, 17)} style={{ fill: "var(--jan-luz)", stroke: "var(--linha)" }} strokeWidth="2" />
+    </svg>
   );
 }

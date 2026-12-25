@@ -1,22 +1,23 @@
 "use client";
 
-// Aparência (v12): cor de destaque e pele da barra lateral. A fonte da verdade é a conta
+// Aparência: cor de destaque e pele do trilho lateral. A fonte da verdade é a conta
 // (PATCH /me/settings, como o tema); o localStorage só guarda a última escolha para o script
-// do <head> aplicá-la ANTES da primeira pintura — sem ele, a página piscaria em laranja e
+// do <head> aplicá-la ANTES da primeira pintura — sem ele, a página piscaria em âmbar e
 // trocaria de cor ao hidratar.
 import { useSyncExternalStore } from "react";
 import type { Accent, SidebarStyle } from "./api/types";
 
-export const ACCENTS: { value: Accent; label: string; swatch: string }[] = [
-  { value: "orange", label: "Laranja", swatch: "bg-orange-600" },
-  { value: "blue", label: "Azul", swatch: "bg-blue-600" },
-  { value: "violet", label: "Violeta", swatch: "bg-violet-600" },
-  { value: "emerald", label: "Verde", swatch: "bg-emerald-600" },
-  { value: "rose", label: "Rosa", swatch: "bg-rose-600" },
+/** As floradas do cerrado urbano dão nome às cores: ipê-amarelo, jacarandá, ipê-roxo, verde e ipê-rosa. */
+export const ACCENTS: { value: Accent; label: string; amostra: string }[] = [
+  { value: "orange", label: "Âmbar", amostra: "#eba928" },
+  { value: "blue", label: "Azul", amostra: "#4a86e8" },
+  { value: "violet", label: "Violeta", amostra: "#9270ea" },
+  { value: "emerald", label: "Verde", amostra: "#58b56c" },
+  { value: "rose", label: "Rosa", amostra: "#ec6c9b" },
 ];
 export const SIDEBARS: { value: SidebarStyle; label: string; hint: string }[] = [
-  { value: "light", label: "Clara", hint: "a do template, acompanha o tema" },
-  { value: "dark", label: "Escura", hint: "contraste forte nos dois temas" },
+  { value: "light", label: "Clara", hint: "acompanha o tema" },
+  { value: "dark", label: "Escura", hint: "azul-noite nos dois temas" },
   { value: "color", label: "Colorida", hint: "na cor de destaque" },
 ];
 

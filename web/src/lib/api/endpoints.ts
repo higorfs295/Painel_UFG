@@ -1,7 +1,7 @@
 "use client";
 
 // Funções de acesso à API, agrupadas por domínio. Usam o cliente com refresh automático.
-import { api, setAccessToken, API_URL } from "./client";
+import { api, ApiError, renovarSessao } from "./client";
 import type {
   User, Enrollment, Progress, Recommendation, Extra, CourseSummary, Scenario, AdminUser,
   AdminStats, SubjectState, ExtraCategory, Theme, AcademicPeriodEntry, PeriodInfo, Shift, AdminConfig,
@@ -25,19 +25,30 @@ export const auth = {
     api<void>("/auth/invite/accept", { method: "POST", body: JSON.stringify({ token, password }) }),
   forgot: (email: string) =>
     api<{ ok: boolean }>("/auth/password/forgot", { method: "POST", body: JSON.stringify({ email }) }),
-  // tenta renovar a sessão pelo cookie httpOnly; usado no boot do app
+  /**
+   * Restaura a sessão pelo cookie httpOnly, no boot do app. `null` = não há sessão (ou ela
+   * expirou). Se o servidor não puder responder agora, lança SessaoIndisponivel: quem chama
+   * mantém a pista de sessão e tenta de novo, em vez de mandar a pessoa para o login.
+   */
   bootstrap: async (): Promise<User | null> => {
+    const r = await renovarSessao();
+    if (r.tipo === "expirada") return null;
+    if (r.tipo === "indisponivel") throw new SessaoIndisponivel(r.esperar);
     try {
-      const res = await fetch(`${API_URL}/auth/refresh`, {
-        method: "POST", credentials: "include",
-      });
-      if (!res.ok) return null;
-      const { accessToken } = await res.json();
-      setAccessToken(accessToken);
       return await api<User>("/me");
-    } catch { return null; }
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 401) return null;
+      throw new SessaoIndisponivel(15);
+    }
   },
 };
+
+export class SessaoIndisponivel extends Error {
+  constructor(public esperar: number) {
+    super("O servidor não respondeu à renovação da sessão.");
+    this.name = "SessaoIndisponivel";
+  }
+}
 
 // ---- conta ----
 export const me = {
