@@ -11,6 +11,8 @@ export const securityPlugin = fp(async (app) => {
   await app.register(cors, {
     origin: corsOrigins.length === 1 ? corsOrigins[0]! : corsOrigins,
     credentials: true,
+    // sem isto o navegador esconde o Retry-After do 429, e o frontend não sabe quanto esperar
+    exposedHeaders: ["retry-after"],
   });
 
   // Store do rate limit: em memória por padrão; com REDIS_URL, usa Redis (compartilhado entre
