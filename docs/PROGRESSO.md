@@ -1,5 +1,20 @@
 # Progresso da Implementação
 
+## v13 — "concreto e ipê": sistema visual próprio (2026-12-25)
+
+Pedido: refazer o projeto a partir do que o autor já fez em outros trabalhos, com imagens
+vetoriais e bitmap, visual orgânico e tecnológico, longe do padrão de componentes de template.
+
+- **Saíram** a Tremor, recharts, Remix Icon, tailwind-variants e TanStack Table. **Entraram** um kit
+  próprio em português (`components/kit`) e a arte gerada em Python (`design/arte`).
+- **Desenho que é dado**: prédio com uma janela por obrigatória, ipê que floresce com o resto da
+  carga, céu pela hora local, mapa curricular como diagrama unifilar.
+- **Todas as telas** refeitas: site público, entrada, 9 do aluno, 10 da gestão, Ajustes e Ajuda.
+- **Sessão não cai mais com 429 ou 5xx** (ver `SEGURANCA.md` §3.1).
+- **E2E**: 22 testes; o passeio passou a medir a largura também em 390 px, o que revelaria o estouro
+  da Agenda no celular, encontrado nas capturas.
+- Banco e contrato da API não mudaram; no backend, só o cabeçalho `Retry-After` exposto no CORS.
+
 ## v12 — "Tremor vivo" e a administração completa (2026-11-02)
 
 Pedido: o site estava "bastante incompleto", as contas de admin "deveriam ter formas diversas de

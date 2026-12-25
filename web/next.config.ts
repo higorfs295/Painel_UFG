@@ -11,7 +11,7 @@ const nextConfig: NextConfig = {
   eslint: { ignoreDuringBuilds: true },
   experimental: {
     // pacotes só usados no cliente ganham import otimizado
-    optimizePackageImports: ["framer-motion", "react-hot-toast"],
+    optimizePackageImports: ["react-hot-toast"],
   },
 };
 

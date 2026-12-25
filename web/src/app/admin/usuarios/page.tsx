@@ -1,325 +1,192 @@
 "use client";
 
-// Admin · Usuários (RF-01/21, v12): a tabela "Details" do template da Tremor com seleção e
-// barra de comandos em lote, filtros, gaveta por usuário, convite e importação por CSV.
+// Usuários (RF-01/21): busca, filtros e ordenação, ações em lote com atalho, gaveta por conta,
+// convite e importação por planilha.
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { createColumnHelper, type ColumnDef } from "@tanstack/react-table";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import toast from "react-hot-toast";
+import { GavetaDaConta } from "@/components/admin/conta";
+import { JanelaConvidar, JanelaImportarPessoas } from "@/components/admin/convites";
+import { Cena } from "@/components/arte/cena";
 import {
-  RiDownloadLine, RiFileUploadLine, RiMailSendLine, RiMoreFill, RiShieldUserLine, RiTeamLine, RiUserAddLine, RiUserFollowLine,
-  RiUserForbidLine, RiUserUnfollowLine,
-} from "@remixicon/react";
+  BarraDeComandos, Botao, BotaoIcone, Busca, Cab, Caixa, Campo, Carregando, Codigo, Etiqueta, Falha, Filtros, Icone, Iniciais, Janela, JanelaFechar, JanelaPainel,
+  Menu, MenuFio, MenuGatilho, MenuItem, MenuPainel, Selecao, Tabela, Td, Th, Tr, Vazio,
+} from "@/components/kit";
+import { Exportar } from "@/components/painel/exportar";
 import { admin, courses } from "@/lib/api/endpoints";
-import { useAuth } from "@/lib/auth-store";
-import { downloadCSV } from "@/lib/csv";
-import { DataTable } from "@/components/data-table/DataTable";
-import { DataTableColumnHeader } from "@/components/data-table/DataTableColumnHeader";
-import {
-  CommandBar, CommandBarBar, CommandBarCommand, CommandBarSeperator, CommandBarValue,
-} from "@/components/tremor/CommandBar";
-import {
-  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
-} from "@/components/tremor/Dropdown";
-import {
-  Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
-} from "@/components/tremor/Dialog";
-import { Button } from "@/components/tremor/Button";
-import { Checkbox } from "@/components/tremor/Checkbox";
-import { Searchbar } from "@/components/tremor/Searchbar";
-import { Label } from "@/components/tremor/Label";
-import { Segmented, selectCls } from "@/components/ui";
-import { PageBanner } from "@/components/fx/page-banner";
-import { CountUp } from "@/components/fx/count-up";
-import { Pill } from "@/components/admin/panel";
-import { Avatar, UserDrawer } from "@/components/admin/user-drawer";
-import { ImportUsersDialog, InviteDialog } from "@/components/admin/user-dialogs";
-import { hashTone, tone } from "@/lib/palette";
-import { cx, timeAgo } from "@/lib/utils";
 import type { AdminUser } from "@/lib/api/types";
+import { useAuth } from "@/lib/auth-store";
+import { cx, num, timeAgo } from "@/lib/utils";
 
-const FILTERS = [
-  { v: "all", label: "Todos" }, { v: "USER", label: "Alunos" }, { v: "ADMIN", label: "Admins" },
-  { v: "pendentes", label: "Convite pendente" }, { v: "semcurso", label: "Sem curso" }, { v: "inativos", label: "Sem login há 30 dias" },
+const FILTROS = [
+  { v: "todos", rotulo: "Todos" }, { v: "USER", rotulo: "Alunos" }, { v: "ADMIN", rotulo: "Administração" },
+  { v: "pendentes", rotulo: "Convite pendente" }, { v: "semcurso", rotulo: "Sem curso" }, { v: "inativos", rotulo: "Sem login há 30 dias" },
 ] as const;
-type Filter = (typeof FILTERS)[number]["v"];
-const col = createColumnHelper<AdminUser>();
-const MONTH = 30 * 86_400_000;
+type Filtro = (typeof FILTROS)[number]["v"];
+type Ordem = "nome" | "papel" | "acesso";
+const MES = 30 * 86_400_000, POR_PAGINA = 20;
+const passa = (u: AdminUser, f: Filtro) => f === "todos" ? true : f === "pendentes" ? !u.active : f === "semcurso" ? u.role === "USER" && u.courses.length === 0
+  : f === "inativos" ? u.active && (!u.lastLoginAt || Date.now() - new Date(u.lastLoginAt).getTime() > MES) : u.role === f;
+const VALOR: Record<Ordem, (u: AdminUser) => string | number> = { nome: (u) => u.name.toLowerCase(), papel: (u) => u.role, acesso: (u) => (u.lastLoginAt ? -new Date(u.lastLoginAt).getTime() : 0) };
 
 export default function AdminUsuariosPage() {
-  return <Suspense fallback={<div className="skeleton h-96" />}><UsersInner /></Suspense>;
+  return <Suspense fallback={<Carregando className="h-96" />}><Usuarios /></Suspense>;
 }
 
-function UsersInner() {
+function Usuarios() {
   const qc = useQueryClient();
   const params = useSearchParams();
-  const meId = useAuth((s) => s.user?.id);
+  const meuId = useAuth((s) => s.user?.id);
   const [q, setQ] = useState("");
-  const [filter, setFilter] = useState<Filter>("all");
-  const [course, setCourse] = useState("");
-  const [inviteOpen, setInviteOpen] = useState(false);
-  const [importOpen, setImportOpen] = useState(false);
-  const [openId, setOpenId] = useState<string | null>(null);
-  const [confirm, setConfirm] = useState<AdminUser[] | null>(null);
-  const [enrollFor, setEnrollFor] = useState<{ users: AdminUser[]; reset: () => void } | null>(null);
-  const [enrollSlug, setEnrollSlug] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [filtro, setFiltro] = useState<Filtro>("todos");
+  const [curso, setCurso] = useState("");
+  const [ordem, setOrdem] = useState<{ por: Ordem; desc: boolean }>({ por: "nome", desc: false });
+  const [pagina, setPagina] = useState(0);
+  const [marcadas, setMarcadas] = useState<Set<string>>(new Set());
+  const [convidando, setConvidando] = useState(false);
+  const [importando, setImportando] = useState(false);
+  const [aberta, setAberta] = useState<string | null>(null);
+  const [remover, setRemover] = useState<AdminUser[] | null>(null);
+  const [matricular, setMatricular] = useState<AdminUser[] | null>(null);
+  const [slug, setSlug] = useState("");
+  const [ocupado, setOcupado] = useState(false);
 
   // atalhos vindos da Visão do sistema: ?novo=1 abre o convite, ?filtro=pendentes filtra
   useEffect(() => {
-    if (params.get("novo")) setInviteOpen(true);
-    if (params.get("filtro") === "pendentes") setFilter("pendentes");
+    if (params.get("novo")) setConvidando(true);
+    if (params.get("filtro") === "pendentes") setFiltro("pendentes");
   }, [params]);
 
-  const users = useQuery({ queryKey: ["admin-users"], queryFn: admin.listUsers });
-  const courseList = useQuery({ queryKey: ["courses"], queryFn: courses.list });
-  const refresh = () => { qc.invalidateQueries({ queryKey: ["admin-users"] }); qc.invalidateQueries({ queryKey: ["admin-analytics"] }); };
+  const { data: todos, isError, refetch } = useQuery({ queryKey: ["admin-users"], queryFn: admin.listUsers });
+  const { data: listaCursos } = useQuery({ queryKey: ["courses"], queryFn: courses.list });
 
-  const all = users.data ?? [];
-  const rows = useMemo(() => {
-    const n = q.trim().toLowerCase();
-    const now = Date.now();
-    return all.filter((u) =>
-      (!n || u.name.toLowerCase().includes(n) || u.email.toLowerCase().includes(n) || (u.matricula ?? "").toLowerCase().includes(n)) &&
-      (!course || u.courses.some((c) => c.slug === course)) &&
-      (filter === "all" ? true
-        : filter === "pendentes" ? !u.active
-        : filter === "semcurso" ? u.role === "USER" && u.courses.length === 0
-        : filter === "inativos" ? u.active && (!u.lastLoginAt || now - new Date(u.lastLoginAt).getTime() > MONTH)
-        : u.role === filter));
-  }, [all, q, filter, course]);
-  const openUser = all.find((u) => u.id === openId) ?? null;
+  const linhas = useMemo(() => {
+    const n = q.trim().toLowerCase(), v = VALOR[ordem.por];
+    return (todos ?? []).filter((u) => passa(u, filtro) && (!curso || u.courses.some((c) => c.slug === curso)) && (!n || [u.name, u.email, u.matricula ?? ""].some((t) => t.toLowerCase().includes(n))))
+      .sort((a, b) => { const x = v(a), y = v(b); return (typeof x === "number" ? x - (y as number) : x.localeCompare(y as string, "pt-BR")) * (ordem.desc ? -1 : 1) || a.name.localeCompare(b.name, "pt-BR"); });
+  }, [todos, q, filtro, curso, ordem]);
+  useEffect(() => { setPagina(0); setMarcadas(new Set()); }, [q, filtro, curso]);
+  const paginas = Math.max(1, Math.ceil(linhas.length / POR_PAGINA)), pag = Math.min(pagina, paginas - 1);
+  const visiveis = linhas.slice(pag * POR_PAGINA, (pag + 1) * POR_PAGINA);
+  const selecao = (todos ?? []).filter((u) => marcadas.has(u.id)), outras = selecao.filter((u) => u.id !== meuId);
 
-  /** Executa uma ação para várias contas, uma de cada vez, e resume o resultado. */
-  async function each(list: AdminUser[], fn: (u: AdminUser) => Promise<unknown>, done: string, reset?: () => void) {
-    setBusy(true);
+  /** Uma conta de cada vez (a API não tem rota em lote) e um resumo só no fim. */
+  async function paraCada(lista: AdminUser[], fn: (u: AdminUser) => Promise<unknown>, um: string, varias: string) {
+    if (lista.length === 0) { toast("Nenhuma das contas marcadas precisa disso."); return; }
+    setOcupado(true);
     let ok = 0;
-    for (const u of list) { try { await fn(u); ok += 1; } catch { /* conta e segue */ } }
-    setBusy(false); refresh(); reset?.();
-    const failed = list.length - ok;
-    if (failed) toast.error(`${ok} ok, ${failed} com erro.`); else toast.success(`${ok} ${done}.`);
+    for (const u of lista) { try { await fn(u); ok += 1; } catch { /* entra na conta das falhas */ } }
+    setOcupado(false);
+    setMarcadas(new Set());
+    qc.invalidateQueries({ queryKey: ["admin-users"] });
+    qc.invalidateQueries({ queryKey: ["admin-analytics"] });
+    if (ok < lista.length) toast.error(`${ok} deram certo, ${lista.length - ok} falharam.`); else toast.success(ok === 1 ? um : `${ok} ${varias}`);
   }
+  const reenviar = (l: AdminUser[]) => paraCada(l, (u) => admin.reinvite(u.id), "Convite reenviado.", "convites reenviados.");
+  const encerrar = (l: AdminUser[]) => paraCada(l, (u) => admin.revokeSessions(u.id), "Sessões encerradas.", "contas com as sessões encerradas.");
 
-  const patchRole = useMutation({
-    mutationFn: (v: { id: string; role: "ADMIN" | "USER" }) => admin.patchUser(v.id, { role: v.role }),
-    onSuccess: () => { refresh(); toast.success("Papel alterado."); },
-    onError: () => toast.error("Não foi possível alterar o papel."),
-  });
-
-  const columns = useMemo<ColumnDef<AdminUser, any>[]>(() => [
-    col.display({
-      id: "select",
-      header: ({ table }) => (
-        <Checkbox checked={table.getIsAllPageRowsSelected() ? true : table.getIsSomeRowsSelected() ? "indeterminate" : false}
-          onCheckedChange={() => table.toggleAllPageRowsSelected()} className="translate-y-0.5" aria-label="Selecionar todos desta página" />
-      ),
-      cell: ({ row }) => (
-        <Checkbox checked={row.getIsSelected()} onCheckedChange={() => row.toggleSelected()} className="translate-y-0.5"
-          aria-label={`Selecionar ${row.original.name}`} />
-      ),
-    }),
-    col.accessor("name", {
-      header: ({ column }) => <DataTableColumnHeader column={column} title="Usuário" />,
-      cell: ({ row }) => (
-        <button type="button" onClick={() => setOpenId(row.original.id)} className="flex items-center gap-3 py-1 text-left">
-          <Avatar name={row.original.name} />
-          <span className="min-w-0">
-            <span className="block truncate font-medium text-gray-900 hover:underline dark:text-gray-50">{row.original.name}</span>
-            <span className="block truncate text-xs text-gray-500 dark:text-gray-400">{row.original.email}</span>
-          </span>
-        </button>
-      ),
-    }),
-    col.accessor("role", {
-      header: ({ column }) => <DataTableColumnHeader column={column} title="Papel" />,
-      cell: ({ getValue }) => <Pill tone={getValue() === "ADMIN" ? "violet" : "emerald"}>{getValue() === "ADMIN" ? "Admin" : "Aluno"}</Pill>,
-    }),
-    col.accessor("active", {
-      header: ({ column }) => <DataTableColumnHeader column={column} title="Situação" />,
-      cell: ({ getValue }) => <Pill tone={getValue() ? "emerald" : "amber"}>{getValue() ? "Ativo" : "Convite pendente"}</Pill>,
-    }),
-    col.accessor((u) => u.courses.map((c) => c.slug).join(" "), {
-      id: "cursos",
-      header: () => "Cursos",
-      enableSorting: false,
-      cell: ({ row }) => row.original.courses.length === 0 ? <span className="text-gray-400">—</span> : (
-        <div className="flex flex-wrap gap-1">
-          {row.original.courses.map((c) => (
-            <span key={c.enrollmentId} title={c.name}
-              className={cx("rounded-sm px-1.5 py-0.5 text-xs font-medium ring-1 ring-inset", tone(hashTone(c.slug)).soft)}>{c.slug}</span>
-          ))}
-        </div>
-      ),
-    }),
-    col.accessor((u) => (u.lastLoginAt ? new Date(u.lastLoginAt).getTime() : 0), {
-      id: "acesso",
-      header: ({ column }) => <DataTableColumnHeader column={column} title="Último login" />,
-      cell: ({ row }) => (
-        <span className="flex items-center gap-2 text-sm">
-          {row.original.sessions > 0 && <span className="live-dot text-emerald-500" title={`${row.original.sessions} sessão(ões) aberta(s)`} />}
-          {row.original.lastLoginAt ? timeAgo(row.original.lastLoginAt) : <span className="text-gray-400">nunca</span>}
-        </span>
-      ),
-    }),
-    col.display({
-      id: "acoes",
-      header: () => <span className="sr-only">Ações</span>,
-      meta: { className: "text-right" },
-      cell: ({ row }) => {
-        const u = row.original; const self = u.id === meId;
-        return (
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="ghost" aria-label={`Ações de ${u.name}`}
-                className="group aspect-square p-1.5 hover:border hover:border-gray-300 data-[state=open]:border-gray-300 data-[state=open]:bg-gray-50 dark:hover:border-gray-700 dark:data-[state=open]:border-gray-700 dark:data-[state=open]:bg-gray-900">
-                <RiMoreFill className="size-4 shrink-0 text-gray-500" aria-hidden="true" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="min-w-48">
-              <DropdownMenuItem onSelect={() => setOpenId(u.id)}>Abrir detalhes…</DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => each([u], (x) => admin.reinvite(x.id), u.active ? "link de nova senha emitido" : "convite reenviado")}>
-                {u.active ? "Enviar link de nova senha" : "Reenviar convite"}
-              </DropdownMenuItem>
-              <DropdownMenuItem disabled={self} onSelect={() => patchRole.mutate({ id: u.id, role: u.role === "ADMIN" ? "USER" : "ADMIN" })}>
-                {u.role === "ADMIN" ? "Tornar aluno" : "Tornar administrador"}
-              </DropdownMenuItem>
-              <DropdownMenuItem disabled={self || u.sessions === 0} onSelect={() => each([u], (x) => admin.revokeSessions(x.id), "conta(s) com sessões encerradas")}>
-                Encerrar sessões
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem disabled={self} onSelect={() => setConfirm([u])} className="text-red-600 dark:text-red-500">Remover conta…</DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        );
-      },
-    }),
-  ], [meId, patchRole]);
-
-  const counts = {
-    total: all.length,
-    ativos: all.filter((u) => u.active).length,
-    pendentes: all.filter((u) => !u.active).length,
-    admins: all.filter((u) => u.role === "ADMIN").length,
-  };
+  const alternar = (id: string) => setMarcadas((m) => { const n = new Set(m); if (!n.delete(id)) n.add(id); return n; });
+  const daPagina = visiveis.filter((u) => marcadas.has(u.id)).length;
+  const Ordenavel = ({ por, children }: { por: Ordem; children: React.ReactNode }) => (
+    <Th aria-sort={ordem.por === por ? (ordem.desc ? "descending" : "ascending") : "none"}>
+      <button type="button" onClick={() => setOrdem((o) => ({ por, desc: o.por === por && !o.desc }))} className="inline-flex items-center gap-1 hover:underline">{children}<Icone nome={ordem.por !== por ? "ordem" : ordem.desc ? "baixo" : "cima"} className={cx("size-4", ordem.por !== por && "text-tinta2 opacity-60")} /></button>
+    </Th>
+  );
 
   return (
-    <div className="flex flex-col gap-6">
-      <PageBanner eyebrow="Administração" icon={RiTeamLine} title="Usuários"
-        description="Convide pessoas uma a uma ou pela planilha da turma, ajuste papéis e matrículas e acompanhe quem já acessou. Clique no nome para ver os detalhes."
-        actions={<>
-          <Button onClick={() => setInviteOpen(true)}><RiUserAddLine className="-ml-0.5 mr-1.5 size-4" aria-hidden="true" />Convidar</Button>
-          <Button variant="secondary" onClick={() => setImportOpen(true)}><RiFileUploadLine className="-ml-0.5 mr-1.5 size-4" aria-hidden="true" />Importar CSV</Button>
-          <Button variant="secondary" disabled={!rows.length} onClick={() => downloadCSV("usuarios", rows, [
-            { header: "Nome", value: (u) => u.name }, { header: "E-mail", value: (u) => u.email },
-            { header: "Matrícula", value: (u) => u.matricula ?? "" }, { header: "Turno", value: (u) => u.shift ?? "" },
-            { header: "Papel", value: (u) => u.role }, { header: "Situação", value: (u) => (u.active ? "ativo" : "convite pendente") },
-            { header: "Cursos", value: (u) => u.courses.map((c) => c.slug).join(" | ") },
-            { header: "Último login", value: (u) => u.lastLoginAt ?? "" },
-          ])}><RiDownloadLine className="-ml-0.5 mr-1.5 size-4" aria-hidden="true" />Exportar</Button>
+    <>
+      <Cena peca="catraca" titulo="Usuários" descricao="Convide uma pessoa ou a planilha da turma inteira, ajuste papéis e matrículas e veja quem já entrou."
+        acoes={<>
+          <Botao icone="pessoa-mais" onClick={() => setConvidando(true)}>Convidar</Botao>
+          <Botao variante="linha" icone="subir" onClick={() => setImportando(true)}>Importar planilha</Botao>
+          <Exportar nome="usuarios" linhas={linhas} tamanho="m" colunas={[
+            { header: "Nome", value: (u) => u.name }, { header: "E-mail", value: (u) => u.email }, { header: "Matrícula", value: (u) => u.matricula ?? "" }, { header: "Turno", value: (u) => u.shift ?? "" },
+            { header: "Papel", value: (u) => (u.role === "ADMIN" ? "administrador" : "aluno") }, { header: "Situação", value: (u) => (u.active ? "ativo" : "convite pendente") },
+            { header: "Cursos", value: (u) => u.courses.map((c) => c.slug).join(" | ") }, { header: "Último login", value: (u) => u.lastLoginAt ?? "" },
+          ]} />
         </>}
-        aside={
-          <dl className="grid grid-cols-2 gap-x-6 gap-y-3 text-sm">
-            {([["Contas", counts.total, RiTeamLine, "brand"], ["Ativas", counts.ativos, RiUserFollowLine, "emerald"],
-               ["Pendentes", counts.pendentes, RiMailSendLine, "amber"], ["Admins", counts.admins, RiShieldUserLine, "violet"]] as const).map(([k, v, Icon, t]) => (
-              <div key={k} className="flex items-center gap-2.5">
-                <span aria-hidden="true" className={cx("grid size-8 place-items-center rounded-md ring-1 ring-inset", tone(t).soft)}><Icon className="size-4" /></span>
-                <div><dt className="text-xs text-gray-500 dark:text-gray-400">{k}</dt><dd className="font-semibold text-gray-900 dark:text-gray-50"><CountUp value={v} /></dd></div>
-              </div>
-            ))}
-          </dl>
-        }
-      />
+        lateral={todos && <p className="tabular-nums"><b className="font-placa text-2xl font-semibold">{num(todos.filter((u) => u.active).length)}</b> de {num(todos.length)} já entraram</p>} />
 
-      <section aria-label="Lista de usuários" className="rounded-lg border border-gray-200 bg-white p-4 shadow-xs sm:p-5 dark:border-gray-800 dark:bg-gray-950">
-        {users.isLoading ? <div className="skeleton h-80" /> : (
-          <DataTable columns={columns} data={rows} getRowId={(u) => u.id} pageSize={15}
-            empty={<span className="text-sm text-gray-500 dark:text-gray-400">Ninguém com esse filtro.</span>}
-            toolbar={
-              <div className="flex flex-wrap items-center gap-3">
-                <Searchbar type="search" placeholder="Buscar nome, e-mail ou matrícula…" aria-label="Buscar usuário"
-                  value={q} onChange={(e) => setQ(e.target.value)} className="w-full sm:max-w-xs" />
-                <Segmented label="Filtrar usuários" value={filter} onChange={setFilter} options={[...FILTERS]} />
-                <select aria-label="Filtrar por curso" value={course} onChange={(e) => setCourse(e.target.value)} className={cx(selectCls, "w-auto py-1.5")}>
-                  <option value="">Todos os cursos</option>
-                  {courseList.data?.map((c) => <option key={c.slug} value={c.slug}>{c.slug}</option>)}
-                </select>
-                <span className="ml-auto text-xs text-gray-500 dark:text-gray-400">{rows.length} de {all.length}</span>
-              </div>
-            }
-            bulk={({ rows: sel, reset }) => {
-              const list = sel.map((r) => r.original).filter((u) => u.id !== meId);
-              return (
-                <CommandBar open={sel.length > 0}>
-                  <CommandBarBar>
-                    <CommandBarValue>{sel.length} selecionado(s)</CommandBarValue>
-                    <CommandBarSeperator />
-                    <CommandBarCommand label="Reenviar convite" disabled={busy} shortcut={{ shortcut: "r" }}
-                      action={() => each(sel.map((r) => r.original).filter((u) => !u.active), (u) => admin.reinvite(u.id), "convite(s) reenviado(s)", reset)} />
-                    <CommandBarSeperator />
-                    <CommandBarCommand label="Matricular…" disabled={busy} shortcut={{ shortcut: "m" }}
-                      action={() => { setEnrollSlug(""); setEnrollFor({ users: sel.map((r) => r.original), reset }); }} />
-                    <CommandBarSeperator />
-                    <CommandBarCommand label="Encerrar sessões" disabled={busy} shortcut={{ shortcut: "e" }}
-                      action={() => each(list.filter((u) => u.sessions > 0), (u) => admin.revokeSessions(u.id), "conta(s) com sessões encerradas", reset)} />
-                    <CommandBarSeperator />
-                    <CommandBarCommand label="Remover" disabled={busy || !list.length} shortcut={{ shortcut: "x" }} action={() => setConfirm(list)} />
-                    <CommandBarSeperator />
-                    <CommandBarCommand label="Cancelar" shortcut={{ shortcut: "Escape", label: "esc" }} action={reset} />
-                  </CommandBarBar>
-                </CommandBar>
-              );
-            }}
-          />
+      <div className="mt-6 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+        <Filtros rotulo="Filtrar usuários" valor={filtro} onChange={setFiltro} opcoes={FILTROS.map((f) => ({ ...f, n: todos?.filter((u) => passa(u, f.v)).length }))} />
+        <div className="flex w-full gap-2 sm:w-auto">
+          <Busca aria-label="Buscar usuário" placeholder="Nome, e-mail ou matrícula" value={q} onChange={(e) => setQ(e.target.value)} className="flex-1 sm:w-72" />
+          <Selecao aria-label="Filtrar por curso" value={curso} onChange={(e) => setCurso(e.target.value)} className="w-44"><option value="">Todos os cursos</option>{listaCursos?.map((c) => <option key={c.slug} value={c.slug}>{c.slug}</option>)}</Selecao>
+        </div>
+      </div>
+
+      <section aria-label="Lista de usuários" className="borda mt-3 bg-plano">
+        {!todos ? (isError ? <div className="p-5"><Falha tentar={() => refetch()}>A lista não carregou.</Falha></div> : <Carregando className="h-96" />) : linhas.length === 0 ? (
+          <Vazio className="px-5" titulo="Ninguém com esse filtro" acao={<Botao variante="linha" tamanho="p" onClick={() => { setQ(""); setFiltro("todos"); setCurso(""); }}>Mostrar todos</Botao>} />
+        ) : (
+          <Tabela rotulo="Usuários">
+            <Cab><tr>
+              <Th className="w-10"><Caixa checked={daPagina === 0 ? false : daPagina === visiveis.length ? true : "indeterminate"} aria-label="Selecionar todos desta página"
+                onCheckedChange={() => setMarcadas((m) => { const n = new Set(m); for (const u of visiveis) if (daPagina === visiveis.length) n.delete(u.id); else n.add(u.id); return n; })} /></Th>
+              <Ordenavel por="nome">Pessoa</Ordenavel><Ordenavel por="papel">Papel</Ordenavel><Th>Situação</Th><Th>Cursos</Th><Ordenavel por="acesso">Último login</Ordenavel><Th className="w-12"><span className="sr-only">Ações</span></Th>
+            </tr></Cab>
+            <tbody>
+              {visiveis.map((u) => {
+                const eu = u.id === meuId, sel = marcadas.has(u.id);
+                return (
+                  <Tr key={u.id} aria-selected={sel} className={sel ? "bg-destaque-suave hover:bg-destaque-suave" : undefined}>
+                    <Td><Caixa checked={sel} onCheckedChange={() => alternar(u.id)} aria-label={`Selecionar ${u.name}`} /></Td>
+                    <Td className="min-w-64"><button type="button" onClick={() => setAberta(u.id)} className="group flex items-center gap-3 text-left"><Iniciais nome={u.name} /><span className="min-w-0 leading-tight"><span className="block font-medium group-hover:underline">{u.name}{eu && <span className="font-normal text-tinta2"> (você)</span>}</span><span className="text-sm text-tinta2">{u.email}</span></span></button></Td>
+                    <Td>{u.role === "ADMIN" ? <Etiqueta tom="simulada">Administrador</Etiqueta> : "Aluno"}</Td>
+                    <Td>{u.active ? <Etiqueta tom="ok" icone="certo">Ativo</Etiqueta> : <Etiqueta tom="aviso" icone="carta">Convite pendente</Etiqueta>}</Td>
+                    <Td className="max-w-56">{u.courses.length === 0 ? <span className="text-tinta2">nenhum</span> : <span className="flex flex-wrap gap-x-3">{u.courses.map((c) => <Codigo key={c.enrollmentId} title={c.name}>{c.slug}</Codigo>)}</span>}</Td>
+                    <Td className="whitespace-nowrap">{u.lastLoginAt ? timeAgo(u.lastLoginAt) : <span className="text-tinta2">nunca</span>}{u.sessions > 0 && <span className="block text-sm text-tinta2">{u.sessions === 1 ? "1 sessão aberta" : `${u.sessions} sessões abertas`}</span>}</Td>
+                    <Td>
+                      <Menu>
+                        <MenuGatilho asChild><BotaoIcone icone="opcoes" rotulo={`Ações de ${u.name}`} tamanho="p" /></MenuGatilho>
+                        <MenuPainel align="end">
+                          <MenuItem icone="cracha" onSelect={() => setAberta(u.id)}>Abrir a conta</MenuItem>
+                          {!u.active && <MenuItem icone="enviar" onSelect={() => reenviar([u])}>Reenviar convite</MenuItem>}
+                          <MenuItem icone="trocar" disabled={eu} onSelect={() => paraCada([u], (x) => admin.patchUser(x.id, { role: x.role === "ADMIN" ? "USER" : "ADMIN" }), "Papel alterado.", "")}>{u.role === "ADMIN" ? "Tornar aluno" : "Tornar administrador"}</MenuItem>
+                          <MenuItem icone="sair" disabled={eu || u.sessions === 0} onSelect={() => encerrar([u])}>Encerrar sessões</MenuItem>
+                          <MenuFio />
+                          <MenuItem icone="pessoa-x" perigo disabled={eu} onSelect={() => setRemover([u])}>Remover conta</MenuItem>
+                        </MenuPainel>
+                      </Menu>
+                    </Td>
+                  </Tr>
+                );
+              })}
+            </tbody>
+          </Tabela>
+        )}
+        {paginas > 1 && (
+          <div className="flex items-center justify-between gap-3 border-t-[1.5px] border-linha px-5 py-2.5">
+            <span className="text-tinta2 tabular-nums">{pag * POR_PAGINA + 1} a {Math.min(linhas.length, (pag + 1) * POR_PAGINA)} de {linhas.length}</span>
+            <span className="flex gap-1"><BotaoIcone icone="esquerda" rotulo="Página anterior" tamanho="p" variante="linha" disabled={pag === 0} onClick={() => setPagina(pag - 1)} /><BotaoIcone icone="direita" rotulo="Próxima página" tamanho="p" variante="linha" disabled={pag >= paginas - 1} onClick={() => setPagina(pag + 1)} /></span>
+          </div>
         )}
       </section>
 
-      <InviteDialog open={inviteOpen} onOpenChange={setInviteOpen} />
-      <ImportUsersDialog open={importOpen} onOpenChange={setImportOpen} />
-      <UserDrawer user={openUser} meId={meId} onClose={() => setOpenId(null)} onRemove={(u) => setConfirm([u])} />
+      <BarraDeComandos quantos={marcadas.size} ocupado={ocupado} onLimpar={() => setMarcadas(new Set())} comandos={[
+        { rotulo: "Reenviar convite", tecla: "r", icone: "enviar", acao: () => reenviar(selecao.filter((u) => !u.active)) },
+        { rotulo: "Matricular", tecla: "m", icone: "livro", acao: () => { setSlug(""); setMatricular(selecao); } },
+        { rotulo: "Encerrar sessões", tecla: "e", icone: "sair", acao: () => encerrar(outras.filter((u) => u.sessions > 0)) },
+        { rotulo: "Remover", tecla: "x", icone: "pessoa-x", perigo: true, acao: () => { if (outras.length) setRemover(outras); else toast("Você não pode remover a própria conta."); } },
+      ]} />
 
-      {/* matricular em lote */}
-      <Dialog open={!!enrollFor} onOpenChange={(v) => { if (!v) setEnrollFor(null); }}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Matricular {enrollFor?.users.length} pessoa(s)</DialogTitle>
-            <DialogDescription>Quem já está no curso fica como está.</DialogDescription>
-          </DialogHeader>
-          <div className="mt-4">
-            <Label htmlFor="lote-curso">Curso</Label>
-            <select id="lote-curso" className={`${selectCls} mt-2`} value={enrollSlug} onChange={(e) => setEnrollSlug(e.target.value)}>
-              <option value="">— escolha —</option>
-              {courseList.data?.map((c) => <option key={c.slug} value={c.slug}>{c.name}</option>)}
-            </select>
-          </div>
-          <DialogFooter className="mt-6">
-            <DialogClose asChild><Button variant="secondary">Cancelar</Button></DialogClose>
-            <Button disabled={!enrollSlug} isLoading={busy} onClick={() => {
-              const f = enrollFor!; setEnrollFor(null);
-              void each(f.users, (u) => admin.enrollUser(u.id, enrollSlug), "matrícula(s) criada(s)", f.reset);
-            }}>Matricular</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <JanelaConvidar aberta={convidando} onAberta={setConvidando} />
+      <JanelaImportarPessoas aberta={importando} onAberta={setImportando} />
+      <GavetaDaConta conta={todos?.find((u) => u.id === aberta) ?? null} meuId={meuId} onFechar={() => setAberta(null)} onRemover={(u) => setRemover([u])} />
 
-      {/* remoção (uma ou várias) */}
-      <Dialog open={!!confirm} onOpenChange={(v) => { if (!v) setConfirm(null); }}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2"><RiUserForbidLine className="size-5 text-red-600" aria-hidden="true" />Remover {confirm?.length === 1 ? confirm[0]!.name : `${confirm?.length} contas`}?</DialogTitle>
-            <DialogDescription>
-              A conta e todo o progresso, agenda e cenários dela são apagados agora. Não há lixeira para contas.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter className="mt-6">
-            <DialogClose asChild><Button variant="secondary">Cancelar</Button></DialogClose>
-            <Button variant="destructive" isLoading={busy} onClick={() => {
-              const list = confirm ?? []; setConfirm(null); setOpenId(null);
-              void each(list, (u) => admin.removeUser(u.id), "conta(s) removida(s)");
-            }}><RiUserUnfollowLine className="mr-1.5 size-4" aria-hidden="true" />Remover</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    </div>
+      <Janela open={!!matricular} onOpenChange={(v) => { if (!v) setMatricular(null); }}>
+        <JanelaPainel titulo={matricular?.length === 1 ? `Matricular ${matricular[0]!.name}` : `Matricular ${matricular?.length ?? 0} pessoas`} descricao="Quem já está no curso fica como está."
+          rodape={<><JanelaFechar asChild><Botao variante="linha">Cancelar</Botao></JanelaFechar><Botao disabled={!slug} onClick={() => { const l = matricular ?? []; setMatricular(null); void paraCada(l, (u) => admin.enrollUser(u.id, slug), "Matrícula criada.", "matrículas criadas."); }}>Matricular</Botao></>}>
+          <Campo rotulo="Curso"><Selecao value={slug} onChange={(e) => setSlug(e.target.value)}><option value="">escolha um curso</option>{listaCursos?.map((c) => <option key={c.slug} value={c.slug}>{c.name}</option>)}</Selecao></Campo>
+        </JanelaPainel>
+      </Janela>
+
+      <Janela open={!!remover} onOpenChange={(v) => { if (!v) setRemover(null); }}>
+        <JanelaPainel titulo={remover?.length === 1 ? `Remover ${remover[0]!.name}?` : `Remover ${remover?.length ?? 0} contas?`}
+          descricao="A conta some agora, com progresso, agenda e cenários. Para contas não existe lixeira: não dá para desfazer."
+          rodape={<><JanelaFechar asChild><Botao variante="linha">Cancelar</Botao></JanelaFechar><Botao variante="perigo" icone="pessoa-x" onClick={() => { const l = remover ?? []; setRemover(null); setAberta(null); void paraCada(l, (u) => admin.removeUser(u.id), "Conta removida.", "contas removidas."); }}>Remover</Botao></>} />
+      </Janela>
+    </>
   );
 }

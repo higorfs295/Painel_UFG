@@ -6,9 +6,7 @@ import { use, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { auth } from "@/lib/api/endpoints";
-import Button from "@/components/ui/button";
-import { Field, inputCls } from "@/components/ui";
-import { IconCheck } from "@/components/ui/icons";
+import { Botao, Campo, Entrada, Falha, Passos } from "@/components/kit";
 
 export default function ConvitePage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = use(params); // no Next 15 os params de rota são uma promise
@@ -39,39 +37,28 @@ export default function ConvitePage({ params }: { params: Promise<{ token: strin
 
   if (done) {
     return (
-      <div className="text-center">
-        <span className="mx-auto grid size-12 place-items-center rounded-full bg-emerald-50 text-emerald-700 dark:bg-emerald-400/10 dark:text-emerald-400">
-          <IconCheck />
-        </span>
-        <h1 className="mt-5 text-center text-xl font-semibold">Senha definida</h1>
-        <p className="mt-1 text-center text-sm text-gray-500 dark:text-gray-400">Levando você para a tela de entrada…</p>
+      <div role="status">
+        <h1 className="text-[2.4rem]">Senha definida</h1>
+        <p className="mt-3 flex items-center gap-3 text-tinta2"><Passos /> Abrindo a tela de entrada</p>
       </div>
     );
   }
 
   return (
     <>
-      <h1 className="mt-4 text-center text-xl font-semibold">Definir senha</h1>
-      <p className="mt-1 text-center text-sm text-gray-500 dark:text-gray-400">Escolha a senha da sua conta para concluir o convite.</p>
-
-      <form onSubmit={submit} className="mt-10 flex flex-col gap-4">
-        <Field label="Nova senha (mínimo 10 caracteres)">
-          <input type="password" required minLength={10} autoComplete="new-password" value={password}
-            onChange={(e) => setPassword(e.target.value)} className={inputCls} placeholder="••••••••••" />
-        </Field>
-        <Field label="Confirmar senha">
-          <input type="password" required autoComplete="new-password" value={confirm}
-            onChange={(e) => setConfirm(e.target.value)} className={inputCls} placeholder="••••••••••" />
-        </Field>
-
-        {err && <p className="text-sm text-red-700 dark:text-red-400" role="alert">{err}</p>}
-
-        <Button type="submit" variant="primary" disabled={busy}>{busy ? "Salvando…" : "Definir senha"}</Button>
+      <h1 className="text-[2.4rem]">Definir senha</h1>
+      <p className="mt-2 text-tinta2">Falta só escolher a senha da sua conta.</p>
+      <form onSubmit={submit} className="mt-7 space-y-5">
+        <Campo rotulo="Nova senha" ajuda="Pelo menos 10 caracteres.">
+          <Entrada type="password" required minLength={10} autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+        </Campo>
+        <Campo rotulo="Confirmar senha">
+          <Entrada type="password" required autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} />
+        </Campo>
+        {err && <Falha>{err}</Falha>}
+        <Botao type="submit" tamanho="g" carregando={busy}>Definir senha</Botao>
       </form>
-
-      <p className="mt-6 text-center text-sm text-gray-500 dark:text-gray-400">
-        <Link href="/entrar" className="font-medium text-orange-700 hover:underline dark:text-orange-400">Voltar para a entrada</Link>
-      </p>
+      <p className="mt-10 border-t border-linha2 pt-5"><Link href="/entrar" className="font-semibold text-destaque-texto hover:underline">Voltar para a entrada</Link></p>
     </>
   );
 }

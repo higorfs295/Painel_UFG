@@ -1,215 +1,124 @@
 "use client";
 
-// Admin · Avisos (RF-24, v12): comunicados por público e por CURSO, com agendamento e
-// validade. A lista mostra o que está no ar, o que vai entrar e o que já saiu; o formulário
-// tem prévia de como o aviso aparece para quem lê.
-import { Suspense, useEffect, useMemo, useState } from "react";
+// Avisos (RF-24): comunicados por público e por curso, com agendamento e validade. A lista mostra
+// o que está no ar, o que vai entrar e o que já saiu; o formulário mostra como o aluno vai ler.
+import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import toast from "react-hot-toast";
-import {
-  RiCalendarScheduleLine, RiDeleteBinLine, RiEditLine, RiMegaphoneLine, RiPushpin2Fill, RiPushpinLine, RiTimerLine,
-} from "@remixicon/react";
+import { Cena } from "@/components/arte/cena";
+import { Area, Bloco, Botao, Campo, Carregando, Entrada, Etiqueta, Falha, Filtros, Icone, Interruptor, Janela, JanelaFechar, JanelaPainel, Selecao, Vazio, type NomeIcone } from "@/components/kit";
 import { announcements, courses, type AnnouncementInput } from "@/lib/api/endpoints";
-import { PageBanner } from "@/components/fx/page-banner";
-import { EmptyArt } from "@/components/fx/art";
-import { Pill } from "@/components/admin/panel";
-import { Button } from "@/components/tremor/Button";
-import { Input } from "@/components/tremor/Input";
-import { Label } from "@/components/tremor/Label";
-import { Switch } from "@/components/tremor/Switch";
-import { Textarea } from "@/components/tremor/Textarea";
-import {
-  Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
-} from "@/components/tremor/Dialog";
-import { Segmented, selectCls } from "@/components/ui";
-import { AUDIENCE_TONE, tone } from "@/lib/palette";
-import { cx, timeAgo } from "@/lib/utils";
 import type { Announcement, Audience } from "@/lib/api/types";
+import { PUBLICO, type Tom } from "@/lib/cores";
+import { cx, timeAgo } from "@/lib/utils";
 
-const AUDIENCE_LABEL: Record<Audience, string> = { ALL: "Todos", STUDENTS: "Alunos", ADMINS: "Admins" };
-const STATUS = { live: { label: "No ar", tone: "emerald" }, scheduled: { label: "Agendado", tone: "blue" }, expired: { label: "Expirado", tone: "gray" } } as const;
-const FILTERS = [{ v: "all", label: "Todos" }, { v: "live", label: "No ar" }, { v: "scheduled", label: "Agendados" }, { v: "expired", label: "Expirados" }] as const;
+const ESTADO: Record<Announcement["status"], { rotulo: string; tom: Tom; icone: NomeIcone }> = {
+  live: { rotulo: "No ar", tom: "ok", icone: "certo" }, scheduled: { rotulo: "Agendado", tom: "co", icone: "relogio" }, expired: { rotulo: "Já saiu", tom: "neutro", icone: "ampulheta" },
+};
+const FILTROS = [{ v: "todos", rotulo: "Todos" }, { v: "live", rotulo: "No ar" }, { v: "scheduled", rotulo: "Agendados" }, { v: "expired", rotulo: "Já saíram" }] as const;
 const dt = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+const quando = (s: string) => dt.format(new Date(s)).replace(".", "");
 
 /** "2026-11-02T10:30" (o formato do input datetime-local) no fuso do navegador. */
-const toLocalInput = (iso: string | null | undefined) => {
+function paraInput(iso: string | null | undefined) {
   if (!iso) return "";
-  const d = new Date(iso); const off = d.getTimezoneOffset() * 60_000;
-  return new Date(d.getTime() - off).toISOString().slice(0, 16);
-};
-
-type Form = { title: string; body: string; audience: Audience; pinned: boolean; courseSlug: string; publishAt: string; expiresAt: string };
-const EMPTY: Form = { title: "", body: "", audience: "ALL", pinned: false, courseSlug: "", publishAt: "", expiresAt: "" };
+  const d = new Date(iso);
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+}
+const VAZIO = { title: "", body: "", audience: "ALL" as Audience, pinned: false, courseSlug: "", publishAt: "", expiresAt: "" };
 
 export default function AdminAvisosPage() {
-  return <Suspense fallback={<div className="skeleton h-96" />}><AvisosInner /></Suspense>;
+  return <Suspense fallback={<Carregando className="h-96" />}><Avisos /></Suspense>;
 }
 
-function AvisosInner() {
+function Avisos() {
   const qc = useQueryClient();
   const params = useSearchParams();
-  const [open, setOpen] = useState(false);
-  const [editing, setEditing] = useState<Announcement | null>(null);
-  const [form, setForm] = useState<Form>(EMPTY);
-  const [filter, setFilter] = useState<(typeof FILTERS)[number]["v"]>("all");
-  useEffect(() => { if (params.get("novo")) { setEditing(null); setForm(EMPTY); setOpen(true); } }, [params]);
+  const [aberta, setAberta] = useState(false);
+  const [editando, setEditando] = useState<Announcement | null>(null);
+  const [f, setF] = useState(VAZIO);
+  const [filtro, setFiltro] = useState<(typeof FILTROS)[number]["v"]>("todos");
+  const novo = () => { setEditando(null); setF(VAZIO); setAberta(true); };
+  useEffect(() => { if (params.get("novo")) novo(); }, [params]);
 
-  const list = useQuery({ queryKey: ["admin-announcements"], queryFn: announcements.listAll });
-  const courseList = useQuery({ queryKey: ["courses"], queryFn: courses.list });
-  const refresh = () => {
-    for (const k of [["admin-announcements"], ["announcements"], ["admin-analytics"]]) qc.invalidateQueries({ queryKey: k });
-  };
+  const { data: todos, isError, refetch } = useQuery({ queryKey: ["admin-announcements"], queryFn: announcements.listAll });
+  const { data: lista } = useQuery({ queryKey: ["courses"], queryFn: courses.list });
+  const atualizar = () => { for (const k of [["admin-announcements"], ["announcements"], ["admin-analytics"]]) qc.invalidateQueries({ queryKey: k }); };
 
-  const payload = (): AnnouncementInput => ({
-    title: form.title.trim(), body: form.body.trim(), audience: form.audience, pinned: form.pinned,
-    courseSlug: form.courseSlug || null,
-    ...(form.publishAt ? { publishAt: new Date(form.publishAt).toISOString() } : {}),
-    expiresAt: form.expiresAt ? new Date(form.expiresAt).toISOString() : null,
-  });
-  const save = useMutation({
-    mutationFn: () => (editing ? announcements.update(editing.id, payload()) : announcements.create(payload())),
-    onSuccess: (a) => {
-      refresh(); setOpen(false);
-      toast.success(a.status === "scheduled" ? "Aviso agendado." : editing ? "Aviso atualizado." : "Aviso publicado.");
+  const salvar = useMutation({
+    mutationFn: () => {
+      const d: AnnouncementInput = {
+        title: f.title.trim(), body: f.body.trim(), audience: f.audience, pinned: f.pinned, courseSlug: f.courseSlug || null,
+        ...(f.publishAt ? { publishAt: new Date(f.publishAt).toISOString() } : {}), expiresAt: f.expiresAt ? new Date(f.expiresAt).toISOString() : null,
+      };
+      return editando ? announcements.update(editando.id, d) : announcements.create(d);
     },
-    onError: () => toast.error("Confira o título, o texto e as datas (a validade precisa vir depois da publicação)."),
+    onSuccess: (a) => { atualizar(); setAberta(false); toast.success(a.status === "scheduled" ? "Aviso agendado." : editando ? "Aviso salvo." : "Aviso publicado."); },
+    onError: () => toast.error("O aviso não foi salvo. A data de saída precisa vir depois da de entrada."),
   });
-  const remove = useMutation({ mutationFn: (id: string) => announcements.remove(id), onSuccess: () => { refresh(); toast.success("Aviso removido."); } });
-  const pin = useMutation({ mutationFn: (a: Announcement) => announcements.update(a.id, { pinned: !a.pinned }), onSuccess: refresh });
-
-  function startEdit(a: Announcement) {
-    setEditing(a);
-    setForm({
-      title: a.title, body: a.body, audience: a.audience, pinned: a.pinned, courseSlug: a.course?.slug ?? "",
-      publishAt: toLocalInput(a.publishAt), expiresAt: toLocalInput(a.expiresAt),
-    });
-    setOpen(true);
+  const remover = useMutation({ mutationFn: (id: string) => announcements.remove(id), onSuccess: () => { atualizar(); toast.success("Aviso removido."); }, onError: () => toast.error("O aviso não foi removido.") });
+  const fixar = useMutation({ mutationFn: (a: Announcement) => announcements.update(a.id, { pinned: !a.pinned }), onSuccess: atualizar, onError: () => toast.error("O aviso não foi alterado.") });
+  function editar(a: Announcement) {
+    setEditando(a);
+    setF({ title: a.title, body: a.body, audience: a.audience, pinned: a.pinned, courseSlug: a.course?.slug ?? "", publishAt: paraInput(a.publishAt), expiresAt: paraInput(a.expiresAt) });
+    setAberta(true);
   }
-
-  const all = list.data ?? [];
-  const rows = useMemo(() => all.filter((a) => filter === "all" || a.status === filter), [all, filter]);
-  const count = (s: Announcement["status"]) => all.filter((a) => a.status === s).length;
+  const n = (s: (typeof FILTROS)[number]["v"]) => todos?.filter((a) => s === "todos" || a.status === s).length;
+  const visiveis = (todos ?? []).filter((a) => filtro === "todos" || a.status === filtro);
 
   return (
-    <div className="flex flex-col gap-6">
-      <PageBanner eyebrow="Comunicação" icon={RiMegaphoneLine} title="Avisos"
-        description="Comunicados para todos, só alunos ou só admins — e, se quiser, só para um curso. Agende a entrada e defina até quando o aviso fica no ar."
-        actions={<Button onClick={() => { setEditing(null); setForm(EMPTY); setOpen(true); }}><RiMegaphoneLine className="-ml-0.5 mr-1.5 size-4" aria-hidden="true" />Novo aviso</Button>}
-        aside={
-          <div className="flex gap-3">
-            {(["live", "scheduled", "expired"] as const).map((s) => (
-              <div key={s} className="rounded-lg border border-gray-200 bg-white/70 px-4 py-2 text-center dark:border-gray-800 dark:bg-gray-950/60">
-                <span className="block text-xl font-semibold tabular-nums text-gray-900 dark:text-gray-50">{count(s)}</span>
-                <Pill tone={STATUS[s].tone}>{STATUS[s].label}</Pill>
-              </div>
-            ))}
-          </div>
-        }
-      />
-
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <Segmented label="Filtrar avisos" value={filter} onChange={setFilter} options={[...FILTERS]} />
-        <span className="text-xs text-gray-500 dark:text-gray-400">{rows.length} aviso(s)</span>
+    <>
+      <Cena peca="altofalante" titulo="Avisos" descricao="Fale com todos, só com os alunos, só com a administração ou com um curso. Dá para agendar a entrada e a saída." acoes={<Botao icone="megafone" onClick={novo}>Novo aviso</Botao>} />
+      <Filtros className="mt-6" rotulo="Filtrar avisos" valor={filtro} onChange={setFiltro} opcoes={FILTROS.map((x) => ({ ...x, n: n(x.v) }))} />
+      <div className="mt-3">
+        {isError ? <Falha tentar={() => refetch()}>Os avisos não carregaram.</Falha> : !todos ? <Carregando className="h-64" /> : visiveis.length === 0 ? (
+          <Bloco><Vazio titulo={todos.length ? "Nenhum aviso aqui" : "Nenhum aviso ainda"} acao={!todos.length && <Botao variante="linha" onClick={novo}>Escrever o primeiro</Botao>} /></Bloco>
+        ) : (
+          <ul className="grid items-start gap-5 lg:grid-cols-2">
+            {visiveis.map((a) => {
+              const e = ESTADO[a.status];
+              return (
+                <li key={a.id} className={cx("borda chanfro flex flex-col bg-plano px-5 pt-4 pb-3", a.status === "expired" && "bg-plano2")}>
+                  <p className="flex flex-wrap items-center gap-2"><Etiqueta tom={e.tom} icone={e.icone}>{e.rotulo}</Etiqueta>{a.pinned && <Etiqueta tom="destaque" icone="marcador">Fixado</Etiqueta>}<span className="text-sm text-tinta2">para {a.audience === "ALL" ? "todos" : PUBLICO[a.audience].rotulo.toLowerCase()}{a.course && ` de ${a.course.slug}`}</span></p>
+                  <h2 className="mt-2.5 text-lg">{a.title}</h2>
+                  <p className="mt-1 line-clamp-3 whitespace-pre-line">{a.body}</p>
+                  <p className="mt-2.5 text-sm text-tinta2">{a.status === "scheduled" ? `Entra ${quando(a.publishAt)}` : `Publicado ${timeAgo(a.publishAt)}`}{a.author?.name && ` por ${a.author.name}`}{a.expiresAt && `, ${a.status === "expired" ? "saiu" : "sai"} ${quando(a.expiresAt)}`}</p>
+                  <p className="mt-3 flex gap-1 border-t border-linha2 pt-2.5">
+                    <Botao variante="liso" tamanho="p" icone="lapis" aria-label={`Editar ${a.title}`} onClick={() => editar(a)}>Editar</Botao>
+                    <Botao variante="liso" tamanho="p" icone="marcador" aria-label={`${a.pinned ? "Desafixar" : "Fixar"} ${a.title}`} onClick={() => fixar.mutate(a)}>{a.pinned ? "Desafixar" : "Fixar"}</Botao>
+                    <Botao variante="liso" tamanho="p" icone="lixo" className="ml-auto text-perigo-texto" aria-label={`Remover ${a.title}`} onClick={() => remover.mutate(a.id)}>Remover</Botao>
+                  </p>
+                </li>
+              );
+            })}
+          </ul>
+        )}
       </div>
 
-      {list.isLoading ? <div className="skeleton h-64" /> : rows.length === 0 ? (
-        <div className="rounded-lg border border-dashed border-gray-300 p-10 text-center dark:border-gray-700">
-          <EmptyArt icon={RiMegaphoneLine} />
-          <p className="mt-4 text-sm text-gray-500 dark:text-gray-400">Nenhum aviso com esse filtro.</p>
-        </div>
-      ) : (
-        <ul className="stagger grid gap-4 lg:grid-cols-2">
-          {rows.map((a) => {
-            const st = STATUS[a.status];
-            return (
-              <li key={a.id} className={cx(
-                "relative flex flex-col overflow-hidden rounded-lg border bg-white p-5 shadow-xs transition-shadow hover:shadow-md dark:bg-gray-950",
-                a.pinned ? "border-brand-300 dark:border-brand-500/40" : "border-gray-200 dark:border-gray-800",
-                a.status === "expired" && "opacity-70",
-              )}>
-                <span aria-hidden="true" className={cx("absolute inset-y-0 left-0 w-1", tone(AUDIENCE_TONE[a.audience]).dot)} />
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <Pill tone={st.tone}>{st.label}</Pill>
-                  <Pill tone={AUDIENCE_TONE[a.audience]}>{AUDIENCE_LABEL[a.audience]}</Pill>
-                  {a.course && <Pill tone="cyan">{a.course.slug}</Pill>}
-                  {a.pinned && <Pill tone="brand">fixado</Pill>}
-                </div>
-                <h2 className="mt-3 font-semibold text-gray-900 dark:text-gray-50">{a.title}</h2>
-                <p className="mt-1 line-clamp-3 text-sm whitespace-pre-line text-gray-600 dark:text-gray-400">{a.body}</p>
-                <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
-                  <span className="flex items-center gap-1"><RiCalendarScheduleLine className="size-3.5" aria-hidden="true" />
-                    {a.status === "scheduled" ? `entra ${dt.format(new Date(a.publishAt))}` : `publicado ${timeAgo(a.publishAt)}`}</span>
-                  {a.expiresAt && <span className="flex items-center gap-1"><RiTimerLine className="size-3.5" aria-hidden="true" />{a.status === "expired" ? "saiu" : "sai"} {dt.format(new Date(a.expiresAt))}</span>}
-                  {a.author?.name && <span>por {a.author.name}</span>}
-                </div>
-                <div className="mt-4 flex gap-1 border-t border-dashed border-gray-200 pt-3 dark:border-gray-800">
-                  <Button variant="ghost" className="px-2 text-xs" onClick={() => pin.mutate(a)} aria-label={a.pinned ? `Desafixar ${a.title}` : `Fixar ${a.title}`}>
-                    {a.pinned ? <RiPushpin2Fill className="mr-1 size-3.5" aria-hidden="true" /> : <RiPushpinLine className="mr-1 size-3.5" aria-hidden="true" />}{a.pinned ? "Desafixar" : "Fixar"}
-                  </Button>
-                  <Button variant="ghost" className="px-2 text-xs" onClick={() => startEdit(a)}><RiEditLine className="mr-1 size-3.5" aria-hidden="true" />Editar</Button>
-                  <Button variant="ghost" className="ml-auto px-2 text-xs text-red-700 dark:text-red-400" onClick={() => remove.mutate(a.id)} aria-label={`Remover ${a.title}`}>
-                    <RiDeleteBinLine className="mr-1 size-3.5" aria-hidden="true" />Remover
-                  </Button>
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="sm:max-w-3xl">
-          <DialogHeader>
-            <DialogTitle>{editing ? "Editar aviso" : "Novo aviso"}</DialogTitle>
-            <DialogDescription>Sem data de publicação, entra agora. Sem validade, fica no ar até alguém remover.</DialogDescription>
-          </DialogHeader>
-          <div className="mt-4 grid max-h-[70vh] gap-6 overflow-y-auto md:grid-cols-5">
-            <form id="aviso-form" className="flex flex-col gap-4 md:col-span-3" onSubmit={(e) => { e.preventDefault(); if (form.title.trim() && form.body.trim()) save.mutate(); }}>
-              <div><Label htmlFor="av-titulo">Título</Label><Input id="av-titulo" className="mt-2" required maxLength={160} value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} /></div>
-              <div><Label htmlFor="av-texto">Texto</Label><Textarea id="av-texto" className="mt-2" rows={5} required maxLength={4000} value={form.body} onChange={(e) => setForm({ ...form, body: e.target.value })} /></div>
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div>
-                  <Label htmlFor="av-publico">Público</Label>
-                  <select id="av-publico" className={`${selectCls} mt-2`} value={form.audience} onChange={(e) => setForm({ ...form, audience: e.target.value as Audience })}>
-                    <option value="ALL">Todos</option><option value="STUDENTS">Só alunos</option><option value="ADMINS">Só admins</option>
-                  </select>
-                </div>
-                <div>
-                  <Label htmlFor="av-curso">Curso</Label>
-                  <select id="av-curso" className={`${selectCls} mt-2`} value={form.courseSlug} onChange={(e) => setForm({ ...form, courseSlug: e.target.value })}>
-                    <option value="">Todos os cursos</option>
-                    {courseList.data?.map((c) => <option key={c.slug} value={c.slug}>{c.name}</option>)}
-                  </select>
-                </div>
-                <div><Label htmlFor="av-inicio">Publicar em</Label><Input id="av-inicio" type="datetime-local" className="mt-2" value={form.publishAt} onChange={(e) => setForm({ ...form, publishAt: e.target.value })} /></div>
-                <div><Label htmlFor="av-fim">Sai do ar em</Label><Input id="av-fim" type="datetime-local" className="mt-2" value={form.expiresAt} onChange={(e) => setForm({ ...form, expiresAt: e.target.value })} /></div>
-              </div>
-              <label className="flex items-center gap-3 text-sm text-gray-700 dark:text-gray-300">
-                <Switch checked={form.pinned} onCheckedChange={(v) => setForm({ ...form, pinned: v })} aria-label="Fixar no topo" />
-                Fixar no topo do feed
-              </label>
+      <Janela open={aberta} onOpenChange={setAberta}>
+        <JanelaPainel largura="max-w-4xl" titulo={editando ? "Editar aviso" : "Novo aviso"} descricao="Sem data de entrada, ele aparece agora. Sem data de saída, fica no ar até alguém remover."
+          rodape={<><JanelaFechar asChild><Botao variante="linha">Cancelar</Botao></JanelaFechar><Botao type="submit" form="aviso" carregando={salvar.isPending}>{editando ? "Salvar" : f.publishAt && new Date(f.publishAt) > new Date() ? "Agendar" : "Publicar"}</Botao></>}>
+          <div className="grid gap-7 md:grid-cols-[1.5fr_1fr]">
+            <form id="aviso" className="grid gap-4 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); salvar.mutate(); }}>
+              <Campo rotulo="Título" className="sm:col-span-2"><Entrada required maxLength={160} value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} /></Campo>
+              <Campo rotulo="Texto" className="sm:col-span-2"><Area rows={5} required maxLength={4000} value={f.body} onChange={(e) => setF({ ...f, body: e.target.value })} /></Campo>
+              <Campo rotulo="Para quem"><Selecao value={f.audience} onChange={(e) => setF({ ...f, audience: e.target.value as Audience })}><option value="ALL">Todos</option><option value="STUDENTS">Só alunos</option><option value="ADMINS">Só administração</option></Selecao></Campo>
+              <Campo rotulo="Curso"><Selecao value={f.courseSlug} onChange={(e) => setF({ ...f, courseSlug: e.target.value })}><option value="">Todos os cursos</option>{lista?.map((c) => <option key={c.slug} value={c.slug}>{c.name}</option>)}</Selecao></Campo>
+              <Campo rotulo="Entra em"><Entrada type="datetime-local" value={f.publishAt} onChange={(e) => setF({ ...f, publishAt: e.target.value })} /></Campo>
+              <Campo rotulo="Sai em"><Entrada type="datetime-local" min={f.publishAt || undefined} value={f.expiresAt} onChange={(e) => setF({ ...f, expiresAt: e.target.value })} /></Campo>
+              <label className="flex items-center gap-3 sm:col-span-2"><Interruptor checked={f.pinned} onCheckedChange={(pinned) => setF({ ...f, pinned })} aria-label="Fixar no topo" />Fixar no topo da lista</label>
             </form>
-            <div className="md:col-span-2">
-              <p className="text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">Prévia</p>
-              <div className="relative mt-2 overflow-hidden rounded-lg border border-gray-200 bg-white p-4 shadow-xs dark:border-gray-800 dark:bg-gray-950">
-                <span aria-hidden="true" className={cx("absolute inset-y-0 left-0 w-1", tone(AUDIENCE_TONE[form.audience]).dot)} />
-                <div className="flex flex-wrap gap-1.5">
-                  {form.pinned && <Pill tone="brand">fixado</Pill>}
-                  {form.courseSlug && <Pill tone="cyan">{form.courseSlug}</Pill>}
-                </div>
-                <p className="mt-2 font-semibold text-gray-900 dark:text-gray-50">{form.title || "Título do aviso"}</p>
-                <p className="mt-1 text-sm whitespace-pre-line text-gray-600 dark:text-gray-400">{form.body || "O texto aparece aqui, como os alunos vão ler."}</p>
-                <p className="mt-3 text-xs text-gray-500 dark:text-gray-400">{form.publishAt ? `entra ${dt.format(new Date(form.publishAt))}` : "entra agora"}{form.expiresAt ? ` · sai ${dt.format(new Date(form.expiresAt))}` : ""}</p>
+            <div className="bg-fundo p-4" aria-label="Como vai aparecer">
+              <p className="mb-3 text-sm text-tinta2">Como vai aparecer</p>
+              <div className="borda chanfro bg-plano p-5">
+                <p className="flex flex-wrap items-center gap-x-3 gap-y-1">{f.pinned && <Icone nome="marcador" className="text-destaque-texto" />}<b className="font-placa text-xl leading-tight font-semibold break-words">{f.title || "Título do aviso"}</b>{f.courseSlug && <Etiqueta tom="co">{f.courseSlug}</Etiqueta>}</p>
+                <p className="mt-2 break-words whitespace-pre-line">{f.body || "O texto aparece aqui enquanto você escreve."}</p>
               </div>
             </div>
           </div>
-          <DialogFooter className="mt-6">
-            <DialogClose asChild><Button type="button" variant="secondary">Cancelar</Button></DialogClose>
-            <Button type="submit" form="aviso-form" isLoading={save.isPending} loadingText="Salvando…">{editing ? "Salvar" : form.publishAt && new Date(form.publishAt) > new Date() ? "Agendar" : "Publicar"}</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    </div>
+        </JanelaPainel>
+      </Janela>
+    </>
   );
 }

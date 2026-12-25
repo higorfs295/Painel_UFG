@@ -1,29 +1,24 @@
 "use client";
 
-// Fronteira de erro do App Router. Reporta ao monitoramento (padrão do rollbar-vercel,
-// aqui opcional) e oferece o caminho de volta em vez de uma tela em branco.
+// Fronteira de erro do App Router: registra a falha (monitoramento opcional) e oferece saída.
 import { useEffect } from "react";
 import Link from "next/link";
-import Button from "@/components/ui/button";
+import { Peca } from "@/components/arte/peca";
+import { Botao } from "@/components/kit";
 import { reportError } from "@/lib/monitoring";
 
 export default function GlobalError({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
   useEffect(() => { reportError(error); }, [error]);
-
   return (
-    <main className="grid min-h-svh place-items-center p-6 text-center">
-      <div>
-        <span className="eyebrow">erro</span>
-        <h1 className="mt-2">Algo quebrou por aqui</h1>
-        <p className="text-muted-foreground mx-auto mt-3 max-w-md text-sm">
-          A falha foi registrada. Você pode tentar de novo — se persistir, volte ao painel e siga por outro caminho.
-        </p>
-        {error.digest && (
-          <p className="text-subtle-foreground mt-2 font-mono text-xs">referência: {error.digest}</p>
-        )}
-        <div className="mt-7 flex flex-wrap justify-center gap-3">
-          <Button variant="primary" onClick={reset}>Tentar novamente</Button>
-          <Link href="/painel"><Button variant="outline">Voltar ao painel</Button></Link>
+    <main className="grid min-h-svh place-items-center p-6">
+      <div className="max-w-lg">
+        <Peca nome="disjuntores" className="h-44 w-auto" />
+        <h1 className="mt-6 text-[2.4rem]">Caiu um disjuntor aqui</h1>
+        <p className="mt-2 text-tinta2">Esta tela parou por um erro nosso. Seus dados estão salvos no servidor.</p>
+        {error.digest && <p className="mt-2 text-sm text-tinta2">Referência para relatar: {error.digest}</p>}
+        <div className="mt-6 flex flex-wrap gap-3">
+          <Botao icone="recarregar" onClick={reset}>Tentar de novo</Botao>
+          <Botao asChild variante="linha"><Link href="/painel">Voltar ao painel</Link></Botao>
         </div>
       </div>
     </main>

@@ -1,270 +1,173 @@
 "use client";
 
-// Cronograma (RF-10/11/12/29): cenários, disciplinas com código SIGAA validado no
-// servidor, pintura da grade e o preenchimento automático a partir de cursando/simuladas.
-import { RiTableLine } from "@remixicon/react";
+// Cronograma (RF-10/11/12/29): cenários de grade, disciplinas com código SIGAA validado no
+// servidor, pintura das horas livres e o preenchimento a partir do semestre marcado.
 import { useMemo, useRef, useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
 import toast from "react-hot-toast";
-import { schedules } from "@/lib/api/endpoints";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Cena } from "@/components/arte/cena";
+import { Bloco, Botao, Campo, Carregando, Entrada, Falha, Icone, Losangos, Vazio } from "@/components/kit";
+import { PuxarDoSemestre } from "@/components/painel/puxar-do-semestre";
+import { RelogioDoDia } from "@/components/painel/relogio-do-dia";
 import { keys, useEnrollmentId, useScenarios } from "@/hooks/use-progress";
+import { schedules } from "@/lib/api/endpoints";
 import { parseSIGAA, SLOTS } from "@/lib/sigaa";
-import { SmartFill } from "@/components/schedule/smart-fill";
-import { Card, EmptyState, Field, PageHead, inputCls } from "@/components/ui";
-import Button from "@/components/ui/button";
-import { cn } from "@/lib/utils";
+import { cx } from "@/lib/utils";
 
-const DAYS = [
-  { n: 2, label: "Seg" }, { n: 3, label: "Ter" }, { n: 4, label: "Qua" },
-  { n: 5, label: "Qui" }, { n: 6, label: "Sex" }, { n: 7, label: "Sáb" },
-];
-const PAINT = [
-  { key: "estudo", label: "Estudo", color: "#6FB3E8" },
-  { key: "trabalho", label: "Trabalho", color: "#E9B45A" },
-  { key: "pessoal", label: "Pessoal", color: "#B08CFF" },
-  { key: "livre", label: "Livre", color: "#4FD6A9" },
-];
-const COLORS = ["#6FB3E8", "#E9B45A", "#B08CFF", "#4FD6A9", "#E06C6C", "#8FA3B2"];
-const EMPTY_DISC = { name: "", sigla: "", hours: 0, docente: "", sigaaCode: "", color: COLORS[0]! };
+const DIAS = [{ n: 2, rotulo: "Seg" }, { n: 3, rotulo: "Ter" }, { n: 4, rotulo: "Qua" }, { n: 5, rotulo: "Qui" }, { n: 6, rotulo: "Sex" }, { n: 7, rotulo: "Sáb" }];
+/** cor + trama: a pintura também se lê sem cor */
+const PINTURA = [
+  { v: "estudo", rotulo: "Estudo", fundo: "repeating-linear-gradient(135deg, var(--co) 0 2px, var(--co-suave) 2px 7px)" },
+  { v: "trabalho", rotulo: "Trabalho", fundo: "repeating-linear-gradient(90deg, var(--aviso) 0 2px, var(--aviso-suave) 2px 7px)" },
+  { v: "pessoal", rotulo: "Pessoal", fundo: "radial-gradient(var(--simulada) 1.6px, var(--simulada-suave) 2px) 0 0 / 7px 7px" },
+  { v: "livre", rotulo: "Livre", fundo: "var(--ok-suave)" },
+] as const;
+const CORES = ["#6FB3E8", "#E9B45A", "#B08CFF", "#4FD6A9", "#E88A8A", "#8FA3B2"];
+const VAZIA = { name: "", sigla: "", hours: 0, docente: "", sigaaCode: "", color: CORES[0]! };
 
 export default function CronogramaPage() {
-  const enrollmentId = useEnrollmentId();
+  const matricula = useEnrollmentId();
   const qc = useQueryClient();
-  const { data: scenarios } = useScenarios();
+  const { data: cenarios, isError, refetch } = useScenarios();
+  // guarda APENAS a escolha explícita; o cenário mostrado é calculado na renderização (um
+  // efeito que reescrevia o id fazia o "Excluir" apagar o cenário errado)
+  const [escolhido, setEscolhido] = useState<string | null>(null);
+  const ativo = cenarios?.find((s) => s.id === escolhido) ?? cenarios?.[0] ?? null;
+  const [d, setD] = useState(VAZIA);
+  const [pincel, setPincel] = useState<(typeof PINTURA)[number]["v"]>("estudo");
+  const [nome, setNome] = useState("");
+  const atualizar = () => qc.invalidateQueries({ queryKey: keys.scenarios(matricula!) });
 
-  // `activeId` guarda APENAS a escolha explícita; o fallback é calculado na renderização
-  // (um efeito que reescrevia o id fazia o "Excluir" apagar o cenário errado).
-  const [activeId, setActiveId] = useState<string | null>(null);
-  const active = scenarios?.find((s) => s.id === activeId) ?? scenarios?.[0] ?? null;
+  const criar = useMutation({ mutationFn: (n: string) => schedules.create(matricula!, n), onSuccess: (s) => { atualizar(); setEscolhido(s.id); setNome(""); toast.success(`Cenário “${s.name}” criado.`); }, onError: () => toast.error("O cenário não foi criado.") });
+  const excluir = useMutation({ mutationFn: (id: string) => schedules.remove(id), onSuccess: () => { atualizar(); setEscolhido(null); toast.success("Cenário excluído."); }, onError: () => toast.error("O cenário não foi excluído.") });
+  const somar = useMutation({ mutationFn: () => schedules.addDiscipline(ativo!.id, { ...d, docente: d.docente || undefined }), onSuccess: () => { atualizar(); setD(VAZIA); }, onError: () => toast.error("O código não vale. Exemplo: 24M12 é segunda e quarta, aulas 1 e 2 da manhã.") });
+  const tirar = useMutation({ mutationFn: (v: { sid: string; did: string }) => schedules.removeDiscipline(v.sid, v.did), onSuccess: atualizar });
+  const pintar = useMutation({ mutationFn: (v: { cellKey: string; category: string }) => schedules.paint(ativo!.id, v.cellKey, v.category), onSuccess: atualizar });
 
-  const [disc, setDisc] = useState(EMPTY_DISC);
-  const [paintCat, setPaintCat] = useState(PAINT[0]!.key);
-  const [newName, setNewName] = useState("");
+  // ocupação da grade; dois códigos na mesma célula são um choque de horário
+  const { ocupacao, choques } = useMemo(() => {
+    const ocupacao = new Map<string, { sigla: string; color: string }>(), choques = new Map<string, string[]>();
+    ativo?.disciplines.forEach((x) => parseSIGAA(x.sigaaCode).slots.forEach((k) => {
+      const ja = ocupacao.get(k);
+      if (ja) choques.set(k, [...(choques.get(k) ?? [ja.sigla]), x.sigla]); else ocupacao.set(k, { sigla: x.sigla, color: x.color });
+    }));
+    return { ocupacao, choques };
+  }, [ativo]);
+  const pintadas = useMemo(() => new Map(ativo?.paints.map((p) => [p.cellKey, p.category]) ?? []), [ativo]);
+  const pares = [...new Set([...choques.values()].map((s) => s.join(" e ")))];
 
-  const invalidate = () => qc.invalidateQueries({ queryKey: keys.scenarios(enrollmentId!) });
-
-  const createScenario = useMutation({
-    mutationFn: (name: string) => schedules.create(enrollmentId!, name),
-    onSuccess: (s) => { invalidate(); setActiveId(s.id); setNewName(""); toast.success(`Cenário "${s.name}" criado.`); },
-  });
-  const delScenario = useMutation({
-    mutationFn: (id: string) => schedules.remove(id),
-    onSuccess: () => { invalidate(); setActiveId(null); toast.success("Cenário excluído."); },
-  });
-  const addDisc = useMutation({
-    mutationFn: () => schedules.addDiscipline(active!.id, { ...disc, docente: disc.docente || undefined }),
-    onSuccess: () => { invalidate(); setDisc(EMPTY_DISC); },
-    onError: () => toast.error("Código SIGAA inválido (ex.: 24M12 = seg/qua, matutino, aulas 1–2)."),
-  });
-  const delDisc = useMutation({
-    mutationFn: (v: { sid: string; did: string }) => schedules.removeDiscipline(v.sid, v.did), onSuccess: invalidate,
-  });
-  const paint = useMutation({
-    mutationFn: (v: { cellKey: string; category: string }) => schedules.paint(active!.id, v.cellKey, v.category),
-    onSuccess: invalidate,
-  });
-
-  // ocupação da grade: cellKey -> { sigla, color }
-  const occupancy = useMemo(() => {
-    const map = new Map<string, { sigla: string; color: string }>();
-    active?.disciplines.forEach((d) => {
-      parseSIGAA(d.sigaaCode).slots.forEach((slot) => map.set(slot, { sigla: d.sigla, color: d.color }));
-    });
-    return map;
-  }, [active]);
-
-  const paintMap = useMemo(() => {
-    const map = new Map<string, string>();
-    active?.paints.forEach((p) => map.set(p.cellKey, p.category));
-    return map;
-  }, [active]);
-
-  function clickCell(cellKey: string) {
-    if (occupancy.has(cellKey)) return; // célula com aula não recebe pintura
-    const current = paintMap.get(cellKey);
-    paint.mutate({ cellKey, category: current === paintCat ? "" : paintCat }); // repintar a mesma = limpar
+  function tocar(celula: string) {
+    if (ocupacao.has(celula)) return; // célula com aula não recebe pintura
+    pintar.mutate({ cellKey: celula, category: pintadas.get(celula) === pincel ? "" : pincel }); // repintar a mesma = limpar
   }
-  const catColor = (cat: string) => PAINT.find((p) => p.key === cat)?.color;
 
-  // Navegação por teclado da grade (padrão ARIA "grid" com roving tabindex).
+  // grade navegável pelo teclado (padrão ARIA "grid", com um só tabindex 0 por vez)
   const [cursor, setCursor] = useState({ r: 0, c: 0 });
-  const gridRef = useRef<HTMLTableSectionElement>(null);
-  function moveCursor(r: number, c: number) {
-    const rr = Math.max(0, Math.min(SLOTS.length - 1, r));
-    const cc = Math.max(0, Math.min(DAYS.length - 1, c));
+  const corpo = useRef<HTMLTableSectionElement>(null);
+  function mover(r: number, c: number) {
+    const rr = Math.max(0, Math.min(SLOTS.length - 1, r)), cc = Math.max(0, Math.min(DIAS.length - 1, c));
     setCursor({ r: rr, c: cc });
-    gridRef.current?.querySelector<HTMLElement>(`[data-r="${rr}"][data-c="${cc}"]`)?.focus();
+    corpo.current?.querySelector<HTMLElement>(`[data-r="${rr}"][data-c="${cc}"]`)?.focus();
   }
-  function onGridKey(e: React.KeyboardEvent) {
+  function tecla(e: React.KeyboardEvent) {
     // lê a posição da célula realmente focada (DOM), evitando closure defasado
-    const cell = (e.target as HTMLElement).closest<HTMLElement>("[data-r]");
-    if (!cell) return;
-    const r = Number(cell.dataset.r), c = Number(cell.dataset.c);
-    switch (e.key) {
-      case "ArrowUp": e.preventDefault(); moveCursor(r - 1, c); break;
-      case "ArrowDown": e.preventDefault(); moveCursor(r + 1, c); break;
-      case "ArrowLeft": e.preventDefault(); moveCursor(r, c - 1); break;
-      case "ArrowRight": e.preventDefault(); moveCursor(r, c + 1); break;
-      case "Home": e.preventDefault(); moveCursor(r, 0); break;
-      case "End": e.preventDefault(); moveCursor(r, DAYS.length - 1); break;
-      case "Enter": case " ":
-        e.preventDefault();
-        clickCell(`${DAYS[c]!.n}-${SLOTS[r]!.id}`);
-        break;
-    }
+    const cel = (e.target as HTMLElement).closest<HTMLElement>("[data-r]");
+    if (!cel) return;
+    const r = Number(cel.dataset.r), c = Number(cel.dataset.c);
+    const acao = ({
+      ArrowUp: () => mover(r - 1, c), ArrowDown: () => mover(r + 1, c), ArrowLeft: () => mover(r, c - 1), ArrowRight: () => mover(r, c + 1),
+      Home: () => mover(r, 0), End: () => mover(r, DIAS.length - 1), Enter: () => tocar(`${DIAS[c]!.n}-${SLOTS[r]!.id}`), " ": () => tocar(`${DIAS[c]!.n}-${SLOTS[r]!.id}`),
+    } as Record<string, () => void>)[e.key];
+    if (acao) { e.preventDefault(); acao(); }
   }
 
   return (
-    <div className="flex flex-col gap-5">
-      <PageHead eyebrow="grade semanal" title="Cronograma" icon={RiTableLine} tone="blue" />
+    <>
+      <Cena peca="torre" titulo="Cronograma" descricao="Monte mais de um cenário e compare antes da matrícula." acoes={
+        <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); if (nome.trim()) criar.mutate(nome.trim()); }}>
+          <Campo rotulo="Novo cenário" className="w-52"><Entrada value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Plano 2027.1" /></Campo>
+          <Botao type="submit" disabled={!nome.trim()} carregando={criar.isPending}>+ Cenário</Botao>
+        </form>} />
 
-      <Card>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            {scenarios?.map((s) => (
-              <Button key={s.id} size="sm" variant={s.id === active?.id ? "primary" : "default"}
-                onClick={() => setActiveId(s.id)}>{s.name}</Button>
-            ))}
-            {(!scenarios || scenarios.length === 0) && (
-              <span className="text-muted-foreground text-sm">Nenhum cenário ainda.</span>
-            )}
-          </div>
-          <form className="flex items-end gap-2"
-            onSubmit={(e) => { e.preventDefault(); if (newName.trim()) createScenario.mutate(newName.trim()); }}>
-            <Field label="Novo cenário" className="w-44">
-              <input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Plano 2026.2"
-                className={cn(inputCls, "py-1.5 text-sm")} />
-            </Field>
-            <Button type="submit" size="sm" disabled={!newName.trim() || createScenario.isPending}>+ Cenário</Button>
-            {active && (
-              <Button size="sm" variant="danger" onClick={() => delScenario.mutate(active.id)}>Excluir</Button>
-            )}
-          </form>
-        </div>
-      </Card>
-
-      {!active ? (
-        <EmptyState>Crie um cenário para montar sua grade semanal.</EmptyState>
+      {isError ? <div className="mt-6"><Falha tentar={() => refetch()}>Os cenários não carregaram.</Falha></div> : !cenarios ? <Carregando className="mt-6 h-96" /> : !ativo ? (
+        <Bloco className="mt-6"><Vazio titulo="Nenhum cenário ainda">Dê um nome ao primeiro ali em cima. Depois é só puxar as disciplinas do semestre.</Vazio></Bloco>
       ) : (
         <>
-          {/* o caminho rápido vem primeiro; o formulário manual serve a disciplinas fora da matriz */}
-          <SmartFill scenarioId={active.id} enrollmentId={enrollmentId!} />
+          <div className="mt-6 flex flex-wrap items-end justify-between gap-3">
+            <div className="flex max-w-full gap-1 overflow-x-auto" role="group" aria-label="Cenários">
+              {cenarios.map((s) => (
+                <button key={s.id} type="button" aria-pressed={s.id === ativo.id} onClick={() => setEscolhido(s.id)}
+                  className={cx("chanfro-topo h-9 border-b-3 px-3.5 font-placa font-medium whitespace-nowrap -outline-offset-3", s.id === ativo.id ? "border-destaque bg-plano" : "border-linha2 text-tinta2 hover:bg-plano hover:text-tinta")}>{s.name}</button>
+              ))}
+            </div>
+            <Botao variante="liso" tamanho="p" icone="lixo" className="text-perigo-texto" carregando={excluir.isPending} onClick={() => excluir.mutate(ativo.id)}>Excluir</Botao>
+          </div>
 
-          <Card>
-            <h3 className="section-label">Adicionar manualmente</h3>
-            <form className="flex flex-wrap items-end gap-3"
-              onSubmit={(e) => { e.preventDefault(); if (disc.name && disc.sigla) addDisc.mutate(); }}>
-              <Field label="Nome" className="min-w-[200px] flex-[2]">
-                <input value={disc.name} onChange={(e) => setDisc({ ...disc, name: e.target.value })} required className={inputCls} />
-              </Field>
-              <Field label="Sigla" className="w-24">
-                <input value={disc.sigla} onChange={(e) => setDisc({ ...disc, sigla: e.target.value })} required className={inputCls} />
-              </Field>
-              <Field label="CH" className="w-20">
-                <input type="number" min={0} value={disc.hours}
-                  onChange={(e) => setDisc({ ...disc, hours: Number(e.target.value) })} className={inputCls} />
-              </Field>
-              <Field label="Docente" className="min-w-[140px] flex-1">
-                <input value={disc.docente} onChange={(e) => setDisc({ ...disc, docente: e.target.value })}
-                  placeholder="opcional" className={inputCls} />
-              </Field>
-              <Field label="Código SIGAA" className="w-36">
-                <input value={disc.sigaaCode} onChange={(e) => setDisc({ ...disc, sigaaCode: e.target.value })}
-                  placeholder="24M12" className={cn(inputCls, "font-mono")} />
-              </Field>
-              <Field label="Cor" className="w-20">
-                <input type="color" value={disc.color} onChange={(e) => setDisc({ ...disc, color: e.target.value })}
-                  className={cn(inputCls, "h-9 p-1")} />
-              </Field>
-              <Button type="submit" variant="primary" disabled={addDisc.isPending}>Adicionar</Button>
-            </form>
-
-            {active.disciplines.length > 0 && (
-              <ul className="mt-4 flex flex-wrap gap-2">
-                {active.disciplines.map((d) => (
-                  <li key={d.id}
-                    className="inline-flex items-center gap-2 rounded-full border px-2.5 py-1 text-xs font-medium"
-                    style={{ color: d.color, borderColor: d.color }}>
-                    <span className="size-1.5 rounded-full" style={{ background: d.color }} />
-                    {d.sigla} · {d.sigaaCode || "sem horário"}
-                    <button onClick={() => delDisc.mutate({ sid: active.id, did: d.id })}
-                      aria-label={`Remover ${d.sigla}`} title={`Remover ${d.sigla}`}
-                      className="hover:text-lock cursor-pointer px-0.5">×</button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Card>
-
-          <Card>
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <h3 className="section-label !mb-0">Grade semanal</h3>
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-muted-foreground text-sm">Pintar:</span>
-                {PAINT.map((p) => (
-                  <button key={p.key} onClick={() => setPaintCat(p.key)}
-                    className="cursor-pointer rounded-md border px-2.5 py-1 text-xs font-medium transition-colors"
-                    style={{
-                      borderColor: p.color,
-                      background: paintCat === p.key ? p.color : "transparent",
-                      color: paintCat === p.key ? "#12100A" : undefined,
-                    }}>
-                    {p.label}
-                  </button>
-                ))}
+          <div className="grid items-start gap-6 xl:grid-cols-[1fr_24rem]">
+            <section aria-label="Grade" className="borda bg-plano">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b-[1.5px] border-linha px-4 py-3">
+                <span className="text-tinta2">Pintar horas livres com</span>
+                <Losangos rotulo="Pincel" valor={pincel} onChange={setPincel} opcoes={PINTURA.map((p) => ({ v: p.v, rotulo: p.rotulo, antes: <span aria-hidden="true" className="size-4 border border-linha" style={{ background: p.fundo }} /> }))} />
               </div>
-            </div>
-
-            <div className="mt-4 overflow-x-auto">
-              <table className="w-full min-w-[520px] border-collapse text-xs" role="grid"
-                aria-label="Grade semanal de horários" onKeyDown={onGridKey}>
-                <thead>
-                  <tr role="row">
-                    <th role="columnheader" scope="col" className="border p-1.5">Horário</th>
-                    {DAYS.map((d) => (
-                      <th key={d.n} role="columnheader" scope="col" className="border p-1.5">{d.label}</th>
+              {pares.length > 0 && <p role="alert" className="flex items-start gap-2 border-b-[1.5px] border-linha bg-perigo-suave px-4 py-2.5 text-perigo-texto"><Icone nome="alerta" className="mt-0.5" />Choque de horário entre {pares.join("; ")}.</p>}
+              <div className="overflow-x-auto">
+                <table role="grid" aria-label="Grade semanal de horários" onKeyDown={tecla} className="w-full min-w-[34rem] table-fixed border-collapse text-sm">
+                  <thead><tr role="row"><th role="columnheader" scope="col" className="w-26 py-2 text-left"><span className="sr-only">Horário</span></th>{DIAS.map((x) => <th key={x.n} role="columnheader" scope="col" className="border-l border-linha2 py-2 font-placa text-base font-semibold">{x.rotulo}</th>)}</tr></thead>
+                  <tbody ref={corpo}>
+                    {SLOTS.map((h, ri) => (
+                      <tr key={h.id} role="row" className={cx("border-t", ri > 0 && h.id.endsWith("1") ? "border-t-[1.5px] border-linha" : "border-linha2")}>
+                        <th role="rowheader" scope="row" className="px-3 text-left font-normal whitespace-nowrap tabular-nums"><b className="mr-2 inline-block w-5 font-placa font-semibold">{h.id}</b><span className="text-xs text-tinta2">{h.lab.slice(0, 5)}</span></th>
+                        {DIAS.map((x, ci) => {
+                          const k = `${x.n}-${h.id}`, aula = ocupacao.get(k), pc = pintadas.get(k), bate = choques.get(k);
+                          return (
+                            <td key={k} role="gridcell" data-r={ri} data-c={ci} tabIndex={cursor.r === ri && cursor.c === ci ? 0 : -1}
+                              aria-label={aula ? `${x.rotulo} ${h.id}: ${bate ? `choque entre ${bate.join(" e ")}` : aula.sigla}` : `${x.rotulo} ${h.id}, ${pc ? `pintado ${pc}` : "vazio"}`}
+                              onFocus={() => setCursor({ r: ri, c: ci })} onClick={() => { setCursor({ r: ri, c: ci }); tocar(k); }}
+                              className={cx("h-8 border-l border-linha2 text-center font-semibold -outline-offset-2", !aula && "cursor-pointer hover:bg-destaque-suave")}
+                              style={bate ? { background: "var(--perigo-texto)", color: "var(--plano)" } : aula ? { background: aula.color, color: "#01172f" } : { background: PINTURA.find((p) => p.v === pc)?.fundo }}>
+                              {bate ? bate.join("/") : aula?.sigla}
+                            </td>
+                          );
+                        })}
+                      </tr>
                     ))}
-                  </tr>
-                </thead>
-                <tbody ref={gridRef}>
-                  {SLOTS.map((slot, ri) => (
-                    <tr key={slot.id} role="row">
-                      <th role="rowheader" scope="row" title={slot.lab}
-                        className="text-muted-foreground border p-1.5 font-normal">{slot.id}</th>
-                      {DAYS.map((d, ci) => {
-                        const cellKey = `${d.n}-${slot.id}`;
-                        const occ = occupancy.get(cellKey);
-                        const pc = paintMap.get(cellKey);
-                        const label = occ
-                          ? `${d.label} ${slot.id}: ${occ.sigla}`
-                          : `${d.label} ${slot.id}, ${pc ? `pintado ${pc}` : "vazio"}`;
-                        return (
-                          <td key={cellKey} role="gridcell" data-r={ri} data-c={ci}
-                            tabIndex={cursor.r === ri && cursor.c === ci ? 0 : -1}
-                            aria-label={label}
-                            onFocus={() => setCursor({ r: ri, c: ci })}
-                            onClick={() => { setCursor({ r: ri, c: ci }); clickCell(cellKey); }}
-                            className={cn("h-7 border p-1.5 text-center transition-colors",
-                              occ ? "font-semibold" : "hover:bg-sun/15 cursor-pointer")}
-                            style={occ
-                              ? { background: occ.color, color: "#1B1109" }
-                              : { background: pc ? catColor(pc) : undefined, opacity: pc ? 0.85 : 1 }}>
-                            {occ ? occ.sigla : ""}
-                          </td>
-                        );
-                      })}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </tbody>
+                </table>
+              </div>
+            </section>
 
-            <p className="text-muted-foreground mt-3 text-sm">
-              Clique numa célula livre para pintar, ou navegue com as setas do teclado e pinte com Enter/Espaço.
-            </p>
-          </Card>
+            <div className="space-y-6">
+              <Bloco titulo="Hoje"><RelogioDoDia ocupacao={ocupacao} /></Bloco>
+              {ativo.disciplines.length > 0 && (
+                <Bloco titulo="Nesta grade" corpo="p-0">
+                  <ul className="divide-y divide-linha2">
+                    {ativo.disciplines.map((x) => (
+                      <li key={x.id} className="flex items-center gap-3 px-5 py-2">
+                        <span aria-hidden="true" className="size-4 shrink-0 border border-linha" style={{ background: x.color }} />
+                        <span className="min-w-0 flex-1 truncate" title={x.name}><b>{x.sigla}</b> <span className="text-tinta2">{x.sigaaCode || "sem horário"}</span></span>
+                        <button type="button" onClick={() => tirar.mutate({ sid: ativo.id, did: x.id })} aria-label={`Remover ${x.sigla}`} className="p-1 text-tinta2 hover:text-perigo-texto"><Icone nome="fechar" /></button>
+                      </li>
+                    ))}
+                  </ul>
+                </Bloco>
+              )}
+              <PuxarDoSemestre scenarioId={ativo.id} enrollmentId={matricula!} />
+              <Bloco titulo="Adicionar à mão" descricao="Para o que está fora da matriz.">
+                <form className="grid grid-cols-4 gap-3" onSubmit={(e) => { e.preventDefault(); if (d.name && d.sigla) somar.mutate(); }}>
+                  <Campo rotulo="Nome" className="col-span-4"><Entrada value={d.name} onChange={(e) => setD({ ...d, name: e.target.value })} required /></Campo>
+                  <Campo rotulo="Sigla" className="col-span-2"><Entrada value={d.sigla} onChange={(e) => setD({ ...d, sigla: e.target.value })} required /></Campo>
+                  <Campo rotulo="Código SIGAA" className="col-span-2"><Entrada value={d.sigaaCode} onChange={(e) => setD({ ...d, sigaaCode: e.target.value })} placeholder="24M12" /></Campo>
+                  <Campo rotulo="Docente" className="col-span-2"><Entrada value={d.docente} onChange={(e) => setD({ ...d, docente: e.target.value })} placeholder="opcional" /></Campo>
+                  <Campo rotulo="CH"><Entrada type="number" min={0} value={d.hours} onChange={(e) => setD({ ...d, hours: Number(e.target.value) })} /></Campo>
+                  <Campo rotulo="Cor"><Entrada type="color" value={d.color} onChange={(e) => setD({ ...d, color: e.target.value })} className="p-1" /></Campo>
+                  <div className="col-span-4"><Botao type="submit" variante="linha" carregando={somar.isPending}>Adicionar</Botao></div>
+                </form>
+              </Bloco>
+            </div>
+          </div>
+          <p className="mt-2 text-sm text-tinta2">Toque numa hora livre para pintar. No teclado, as setas andam pela grade e Enter pinta.</p>
         </>
       )}
-    </div>
+    </>
   );
 }

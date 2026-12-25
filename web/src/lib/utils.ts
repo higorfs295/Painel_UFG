@@ -3,7 +3,6 @@ import { twMerge } from "tailwind-merge";
 
 /**
  * Junta classes condicionais e resolve conflitos do Tailwind (a última vence).
- * Convenção herdada do nextjs-admin-dashboard / visactor-next-template.
  */
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -24,30 +23,8 @@ export const fmtDate = new Intl.DateTimeFormat("pt-BR", {
   day: "2-digit", month: "short", year: "numeric",
 });
 
-// ── Utilitários da Tremor (tremorlabs/template-dashboard, MIT) — acento laranja ──
-
-/** Mesmo que `cn`; nome usado pelos componentes portados da Tremor. */
+/** Apelido curto de `cn`, usado nos componentes do kit. */
 export const cx = cn;
-
-// Tremor Raw focusInput [v0.0.1]
-export const focusInput = [
-  "focus:ring-2",
-  "focus:ring-brand-200 dark:focus:ring-brand-700/30",
-  "focus:border-brand-500 dark:focus:border-brand-700",
-];
-
-// Tremor Raw focusRing [v0.0.1]
-export const focusRing = [
-  "outline outline-offset-2 outline-0 focus-visible:outline-2",
-  "outline-brand-500 dark:outline-brand-500",
-];
-
-// Tremor Raw hasErrorInput [v0.0.1]
-export const hasErrorInput = [
-  "ring-2",
-  "border-red-500 dark:border-red-700",
-  "ring-red-200 dark:ring-red-700/30",
-];
 
 /** "agora", "há 5 min", "há 3 h", "ontem", "há 4 dias" — e a data, depois de uma semana. */
 export function timeAgo(iso: string | Date, now = Date.now()) {

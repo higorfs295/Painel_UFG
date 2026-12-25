@@ -1,226 +1,135 @@
 "use client";
 
-// Admin · Cursos (RF-13/28, v12): um cartão por matriz (disciplinas, carga, alunos), importação
-// com prévia, exportação do JSON, edição do cabeçalho e a LIXEIRA — exclusão em duas etapas
-// com uma semana de arrependimento.
+// Cursos (RF-13/28): uma matriz por cartão, importação com prévia, exportação do JSON, edição
+// do cabeçalho e a LIXEIRA, com exclusão em duas etapas e uma semana de arrependimento.
 import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import toast from "react-hot-toast";
-import {
-  RiBarChartBoxLine, RiBookOpenLine, RiDeleteBinLine, RiDownloadLine, RiEditLine, RiEyeLine, RiGraduationCapLine,
-  RiRestartLine, RiTimeLine, RiUploadCloud2Line, RiGroupLine, RiDeleteBin2Line,
-} from "@remixicon/react";
+import { Fachada } from "@/components/admin/fachada";
+import { JanelaImportarMatriz } from "@/components/admin/importar-matriz";
+import { Cena } from "@/components/arte/cena";
+import { Bloco, Botao, BotaoIcone, Campo, Carregando, Codigo, Entrada, Etiqueta, Falha, Janela, JanelaFechar, JanelaPainel, JanelaPerigo, Menu, MenuFio, MenuGatilho, MenuItem, MenuPainel, Vazio } from "@/components/kit";
+import { shortCourse } from "@/components/layout/topo";
 import { admin, courses } from "@/lib/api/endpoints";
-import type { CourseImpact } from "@/lib/api/endpoints";
-import { PageBanner } from "@/components/fx/page-banner";
-import { EmptyArt } from "@/components/fx/art";
-import { CountUp } from "@/components/fx/count-up";
-import { Panel, Pill } from "@/components/admin/panel";
-import { CourseImportDialog } from "@/components/admin/course-import-dialog";
-import { courseInitials, shortCourse } from "@/components/layout/course-switcher";
-import { DangerDialog } from "@/components/ui/danger-dialog";
-import { Button } from "@/components/tremor/Button";
-import { Input } from "@/components/tremor/Input";
-import { Label } from "@/components/tremor/Label";
-import {
-  Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
-} from "@/components/tremor/Dialog";
-import { hashTone, tone } from "@/lib/palette";
-import { cx, fmtDate, num } from "@/lib/utils";
 import { downloadJSON } from "@/lib/csv";
+import { fmtDate, num } from "@/lib/utils";
 
-type Target = { slug: string; name: string; id?: string; mode: "trash" | "purge" };
+type Alvo = { slug: string; name: string; id?: string; modo: "lixeira" | "apagar" };
 
 export default function AdminCursosPage() {
-  return <Suspense fallback={<div className="skeleton h-96" />}><CoursesInner /></Suspense>;
+  return <Suspense fallback={<Carregando className="h-96" />}><Cursos /></Suspense>;
 }
 
-function CoursesInner() {
+function Cursos() {
   const qc = useQueryClient();
   const params = useSearchParams();
-  const [importOpen, setImportOpen] = useState(false);
-  const [target, setTarget] = useState<Target | null>(null);
-  const [dialogErr, setDialogErr] = useState("");
-  const [edit, setEdit] = useState<{ slug: string; name: string; totalHours: string } | null>(null);
-  useEffect(() => { if (params.get("importar")) setImportOpen(true); }, [params]);
+  const router = useRouter();
+  const [importando, setImportando] = useState(false);
+  const [alvo, setAlvo] = useState<Alvo | null>(null);
+  const [erro, setErro] = useState("");
+  const [edita, setEdita] = useState<{ slug: string; name: string; horas: string } | null>(null);
+  useEffect(() => { if (params.get("importar")) setImportando(true); }, [params]);
 
-  const analytics = useQuery({ queryKey: ["admin-analytics"], queryFn: admin.analytics });
-  const trash = useQuery({ queryKey: ["courses-trash"], queryFn: courses.trashList });
-  const impact = useQuery<CourseImpact>({
-    queryKey: ["course-impact", target?.slug], queryFn: () => courses.impact(target!.slug), enabled: !!target && target.mode === "trash",
-  });
-  const refresh = () => {
-    for (const k of [["courses"], ["courses-trash"], ["admin-analytics"], ["admin-stats"]]) qc.invalidateQueries({ queryKey: k });
-  };
+  const { data: a, isError, refetch } = useQuery({ queryKey: ["admin-analytics"], queryFn: admin.analytics });
+  const { data: lixeira } = useQuery({ queryKey: ["courses-trash"], queryFn: courses.trashList });
+  const { data: impacto } = useQuery({ queryKey: ["course-impact", alvo?.slug], queryFn: () => courses.impact(alvo!.slug), enabled: alvo?.modo === "lixeira" });
+  const atualizar = () => { for (const k of [["courses"], ["courses-trash"], ["admin-analytics"], ["admin-stats"]]) qc.invalidateQueries({ queryKey: k }); };
+  const fechar = () => { setAlvo(null); setErro(""); };
 
-  const doTrash = useMutation({
-    mutationFn: (confirm: string) => courses.trash(target!.slug, confirm),
-    onSuccess: () => { setTarget(null); setDialogErr(""); refresh(); toast.success("Curso movido para a lixeira."); },
-    onError: () => setDialogErr("Não foi possível mover para a lixeira. Confira a confirmação."),
+  const jogarFora = useMutation({ mutationFn: (c: string) => courses.trash(alvo!.slug, c), onSuccess: () => { fechar(); atualizar(); toast.success("Curso movido para a lixeira."); }, onError: () => setErro("O curso não foi movido. Confira o que você digitou.") });
+  const restaurar = useMutation({ mutationFn: (id: string) => courses.restore(id), onSuccess: () => { atualizar(); toast.success("Curso restaurado."); }, onError: () => toast.error("O curso não foi restaurado.") });
+  const apagar = useMutation({ mutationFn: (c: string) => courses.purge(alvo!.id!, c), onSuccess: () => { fechar(); atualizar(); toast.success("Curso apagado de vez."); }, onError: () => setErro("O curso não foi apagado. Confira o que você digitou.") });
+  const salvar = useMutation({
+    mutationFn: () => courses.patch(edita!.slug, { name: edita!.name.trim(), totalHours: Number(edita!.horas) }),
+    onSuccess: () => { setEdita(null); atualizar(); toast.success("Curso atualizado."); }, onError: () => toast.error("O curso não foi salvo. O nome precisa de 3 letras ou mais."),
   });
-  const doRestore = useMutation({ mutationFn: (id: string) => courses.restore(id), onSuccess: () => { refresh(); toast.success("Curso restaurado."); } });
-  const doPurge = useMutation({
-    mutationFn: (confirm: string) => courses.purge(target!.id!, confirm),
-    onSuccess: () => { setTarget(null); setDialogErr(""); refresh(); toast.success("Curso apagado definitivamente."); },
-    onError: () => setDialogErr("Não foi possível apagar. Confira a confirmação."),
-  });
-  const saveEdit = useMutation({
-    mutationFn: () => courses.patch(edit!.slug, { name: edit!.name.trim(), totalHours: Number(edit!.totalHours) }),
-    onSuccess: () => { setEdit(null); refresh(); toast.success("Curso atualizado."); },
-    onError: () => toast.error("Verifique o nome (3+ letras) e a carga horária."),
-  });
-  const exportOne = async (slug: string) => {
-    try { downloadJSON(`matriz-${slug}.json`, await courses.exportMatrix(slug)); toast.success("Matriz baixada."); }
-    catch { toast.error("Não foi possível exportar."); }
-  };
+  async function baixar(slug: string) {
+    try { downloadJSON(`matriz-${slug}.json`, await courses.exportMatrix(slug)); } catch { toast.error("A matriz não foi baixada. Tente de novo."); }
+  }
 
-  const list = analytics.data?.courses ?? [];
-  const retention = trash.data?.retentionDays ?? 7;
-  const trashed = trash.data?.items ?? [];
-  const totals = list.reduce((a, c) => ({ subjects: a.subjects + c.subjects, students: a.students + c.enrollments }), { subjects: 0, students: 0 });
-
+  const lista = a?.courses ?? [], dias = lixeira?.retentionDays ?? 7, fora = lixeira?.items ?? [];
+  const alunos = lista.reduce((s, c) => s + c.enrollments, 0);
   return (
-    <div className="flex flex-col gap-6">
-      <PageBanner eyebrow="Catálogo" icon={RiBookOpenLine} title="Cursos e matrizes"
-        description="Cada curso é uma matriz importada por JSON. Baixe o arquivo, ajuste e reimporte para manter a matriz em dia — a prévia mostra o que muda antes de gravar."
-        actions={<>
-          <Button onClick={() => setImportOpen(true)}><RiUploadCloud2Line className="-ml-0.5 mr-1.5 size-4" aria-hidden="true" />Importar matriz</Button>
-          <Button asChild variant="secondary"><Link href="/admin/relatorios"><RiBarChartBoxLine className="-ml-0.5 mr-1.5 size-4" aria-hidden="true" />Relatórios</Link></Button>
+    <>
+      <Cena peca="maquete" titulo="Cursos e matrizes" descricao="Cada curso nasce de um arquivo. Baixe, ajuste e importe de novo para atualizar: antes de gravar, você vê o que muda."
+        acoes={<>
+          <Botao icone="subir" onClick={() => setImportando(true)}>Importar matriz</Botao>
+          <Botao asChild variante="linha" icone="barras"><Link href="/admin/relatorios">Relatórios</Link></Botao>
         </>}
-        aside={
-          <div className="flex gap-6 text-sm">
-            {([["cursos", list.length], ["disciplinas", totals.subjects], ["alunos", totals.students]] as const).map(([k, v]) => (
-              <div key={k}><CountUp value={v} className="block text-2xl font-semibold text-gray-900 dark:text-gray-50" /><span className="text-xs text-gray-500 dark:text-gray-400">{k}</span></div>
-            ))}
-          </div>
-        }
-      />
+        lateral={a && <p className="tabular-nums"><b className="font-placa text-2xl font-semibold">{lista.length}</b> {lista.length === 1 ? "curso" : "cursos"}, {num(alunos)} {alunos === 1 ? "matrícula" : "matrículas"}</p>} />
 
-      {analytics.isLoading ? (
-        <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">{[0, 1, 2].map((i) => <div key={i} className="skeleton h-52" />)}</div>
-      ) : list.length === 0 ? (
-        <div className="rounded-lg border border-dashed border-gray-300 p-10 text-center dark:border-gray-700">
-          <EmptyArt icon={RiGraduationCapLine} />
-          <p className="mt-4 font-medium text-gray-900 dark:text-gray-50">Nenhum curso ainda</p>
-          <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">Importe a primeira matriz para os alunos poderem se matricular.</p>
-          <Button className="mt-4" onClick={() => setImportOpen(true)}>Importar matriz</Button>
-        </div>
+      {!a ? <div className="mt-6">{isError ? <Falha tentar={() => refetch()}>Os cursos não carregaram.</Falha> : <Carregando className="h-64" />}</div> : lista.length === 0 ? (
+        <Bloco className="mt-6"><Vazio titulo="Nenhum curso ainda" acao={<Botao icone="subir" onClick={() => setImportando(true)}>Importar matriz</Botao>}>Os alunos só conseguem se matricular depois da primeira matriz.</Vazio></Bloco>
       ) : (
-        <div className="stagger grid gap-5 md:grid-cols-2 xl:grid-cols-3">
-          {list.map((c) => {
-            const t = tone(hashTone(c.slug));
-            return (
-              <article key={c.slug} className="group relative flex flex-col overflow-hidden rounded-lg border border-gray-200 bg-white shadow-xs transition-[translate,box-shadow] hover:-translate-y-0.5 hover:shadow-md dark:border-gray-800 dark:bg-gray-950">
-                <div aria-hidden="true" className={cx("relative h-16 overflow-hidden", t.dot)}>
-                  <div className="dot-grid absolute inset-0 text-white/25" />
-                  <div className="hatch absolute -right-4 -bottom-6 h-20 w-28 rotate-6 text-white/20" />
+        <>
+          <ul className="mt-6 grid gap-6 md:grid-cols-2 xl:grid-cols-3">
+            {lista.map((c) => (
+              <li key={c.slug} className="borda chanfro-g flex flex-col bg-plano">
+                <div className="flex items-start gap-3 px-5 pt-5">
+                  <div className="min-w-0 flex-1"><h2 className="text-xl"><Link href={`/admin/cursos/${c.slug}`} className="hover:underline">{shortCourse(c.name)}</Link></h2><Codigo>{c.slug}</Codigo></div>
+                  <Menu>
+                    <MenuGatilho asChild><BotaoIcone icone="opcoes" rotulo={`Mais ações de ${shortCourse(c.name)}`} tamanho="p" className="-mt-1 -mr-1" /></MenuGatilho>
+                    <MenuPainel align="end">
+                      <MenuItem icone="barras" onSelect={() => router.push(`/admin/relatorios?curso=${c.slug}`)}>Ver relatório</MenuItem>
+                      <MenuItem icone="baixar" onSelect={() => void baixar(c.slug)}>Baixar a matriz</MenuItem>
+                      <MenuFio />
+                      <MenuItem icone="lapis" onSelect={() => setEdita({ slug: c.slug, name: c.name, horas: String(c.totalHours) })}>Editar nome e carga</MenuItem>
+                    </MenuPainel>
+                  </Menu>
                 </div>
-                <div className="relative -mt-7 flex flex-1 flex-col px-5 pb-5">
-                  <span className={cx("grid size-12 place-items-center rounded-lg border-4 border-white text-sm font-bold shadow-sm dark:border-gray-950", t.solid)}>
-                    {courseInitials(c.name)}
-                  </span>
-                  <h2 className="mt-3 line-clamp-2 font-semibold text-gray-900 dark:text-gray-50" title={c.name}>{shortCourse(c.name)}</h2>
-                  <p className="text-xs text-gray-500 dark:text-gray-400">{c.slug}</p>
-                  <dl className="mt-4 grid grid-cols-3 gap-2 text-center">
-                    {([["disciplinas", c.subjects, RiBookOpenLine], ["carga", `${num(c.totalHours)}h`, RiTimeLine], ["alunos", c.enrollments, RiGroupLine]] as const).map(([k, v, Icon]) => (
-                      <div key={k} className="rounded-md bg-gray-50 px-2 py-2 dark:bg-gray-900">
-                        <Icon className={cx("mx-auto size-4", t.text)} aria-hidden="true" />
-                        <dd className="mt-1 text-sm font-semibold tabular-nums text-gray-900 dark:text-gray-50">{v}</dd>
-                        <dt className="text-[0.65rem] text-gray-500 dark:text-gray-400">{k}</dt>
-                      </div>
-                    ))}
-                  </dl>
-                  <div className="mt-4 flex flex-wrap gap-2">
-                    <Button asChild variant="secondary" className="flex-1"><Link href={`/admin/cursos/${c.slug}`}><RiEyeLine className="mr-1.5 size-4" aria-hidden="true" />Matriz</Link></Button>
-                    <Button asChild variant="secondary" className="flex-1"><Link href={`/admin/relatorios?curso=${c.slug}`}><RiBarChartBoxLine className="mr-1.5 size-4" aria-hidden="true" />Relatório</Link></Button>
-                  </div>
-                  <div className="mt-2 flex items-center justify-between border-t border-dashed border-gray-200 pt-2 dark:border-gray-800">
-                    <Button variant="ghost" className="px-2 text-xs" onClick={() => exportOne(c.slug)}><RiDownloadLine className="mr-1 size-3.5" aria-hidden="true" />JSON</Button>
-                    <Button variant="ghost" className="px-2 text-xs" onClick={() => setEdit({ slug: c.slug, name: c.name, totalHours: String(c.totalHours) })}><RiEditLine className="mr-1 size-3.5" aria-hidden="true" />Editar</Button>
-                    <Button variant="ghost" className="px-2 text-xs text-red-700 dark:text-red-400" aria-label={`Excluir ${c.name}`}
-                      onClick={() => { setDialogErr(""); setTarget({ slug: c.slug, name: c.name, mode: "trash" }); }}>
-                      <RiDeleteBinLine className="mr-1 size-3.5" aria-hidden="true" />Excluir
-                    </Button>
-                  </div>
+                <div className="mt-4 border-b-[1.5px] border-linha px-5"><Fachada disciplinas={c.subjects} className="h-24 w-full" /></div>
+                <p className="px-5 pt-3"><b className="tabular-nums">{c.subjects}</b> disciplinas em {num(c.totalHours)} h. <b className="tabular-nums">{num(c.enrollments)}</b> {c.enrollments === 1 ? "aluno" : "alunos"}.</p>
+                <div className="mt-auto flex gap-2 px-5 pt-4 pb-5">
+                  <Botao asChild variante="linha" tamanho="p"><Link href={`/admin/cursos/${c.slug}`}>Abrir matriz</Link></Botao>
+                  <Botao variante="liso" tamanho="p" icone="lixo" className="ml-auto text-perigo-texto" aria-label={`Excluir ${c.name}`} onClick={() => { setErro(""); setAlvo({ slug: c.slug, name: c.name, modo: "lixeira" }); }}>Excluir</Botao>
                 </div>
-              </article>
-            );
-          })}
-        </div>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-3 text-sm text-tinta2">No desenho, cada janela é uma disciplina da matriz.</p>
+        </>
       )}
 
-      <Panel icon={RiDeleteBin2Line} tone="amber" id="lixeira" title="Lixeira" description={`cursos excluídos somem de vez depois de ${retention} dias`}>
-        {trashed.length === 0 ? (
-          <p className="text-sm text-gray-500 dark:text-gray-400">Vazia. Até o expurgo, os dados dos alunos de um curso excluído continuam intactos e dá para restaurar.</p>
-        ) : (
-          <ul className="divide-y divide-gray-100 dark:divide-gray-900">
-            {trashed.map((c) => (
-              <li key={c.id} className="flex flex-wrap items-center gap-3 py-3">
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium text-gray-900 dark:text-gray-50">{c.name}</p>
-                  <p className="text-xs text-gray-500 dark:text-gray-400">{c.slug} · excluído em {fmtDate.format(new Date(c.deletedAt))}</p>
-                </div>
-                <Pill tone={c.daysLeft <= 1 ? "red" : "amber"}>{c.expired ? "expirado" : c.daysLeft === 1 ? "último dia" : `${c.daysLeft} dias`}</Pill>
-                <Button variant="secondary" onClick={() => doRestore.mutate(c.id)} disabled={doRestore.isPending}><RiRestartLine className="mr-1.5 size-4" aria-hidden="true" />Restaurar</Button>
-                <Button variant="destructive" onClick={() => { setDialogErr(""); setTarget({ slug: c.slug, name: c.name, id: c.id, mode: "purge" }); }}>Apagar de vez</Button>
+      <Bloco id="lixeira" className="mt-6" titulo="Lixeira" descricao={`O que está aqui some de vez depois de ${dias} dias. Até lá, os dados dos alunos ficam guardados e dá para restaurar.`} corpo="p-0">
+        {fora.length === 0 ? <p className="px-5 pb-5 text-tinta2">Vazia.</p> : (
+          <ul className="divide-y divide-linha2 border-t border-linha2">
+            {fora.map((c) => (
+              <li key={c.id} className="flex flex-wrap items-center gap-3 px-5 py-3">
+                <span className="min-w-56 flex-1 leading-tight">{c.name}<span className="block text-sm text-tinta2">excluído em {fmtDate.format(new Date(c.deletedAt))}</span></span>
+                <Etiqueta tom={c.daysLeft <= 1 ? "perigo" : "aviso"} icone="ampulheta">{c.expired ? "prazo vencido" : c.daysLeft === 1 ? "último dia" : `${c.daysLeft} dias`}</Etiqueta>
+                <Botao variante="linha" tamanho="p" icone="desfazer" disabled={restaurar.isPending} onClick={() => restaurar.mutate(c.id)}>Restaurar</Botao>
+                <Botao variante="liso" tamanho="p" className="text-perigo-texto" onClick={() => { setErro(""); setAlvo({ slug: c.slug, name: c.name, id: c.id, modo: "apagar" }); }}>Apagar de vez</Botao>
               </li>
             ))}
           </ul>
         )}
-      </Panel>
+      </Bloco>
 
-      <CourseImportDialog open={importOpen} onOpenChange={setImportOpen} />
+      <JanelaImportarMatriz aberta={importando} onAberta={setImportando} />
 
-      <Dialog open={!!edit} onOpenChange={(v) => { if (!v) setEdit(null); }}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Editar curso</DialogTitle>
-            <DialogDescription>Disciplinas, composições e marcos mudam pela importação da matriz.</DialogDescription>
-          </DialogHeader>
-          {edit && (
-            <form className="mt-4 flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); saveEdit.mutate(); }}>
-              <div><Label htmlFor="ed-nome">Nome</Label><Input id="ed-nome" className="mt-2" value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} /></div>
-              <div>
-                <Label htmlFor="ed-ch">Carga horária total (h)</Label>
-                <Input id="ed-ch" type="number" min={1} className="mt-2" value={edit.totalHours} onChange={(e) => setEdit({ ...edit, totalHours: e.target.value })} />
-                <p className="mt-1.5 text-xs text-gray-500 dark:text-gray-400">Entra no cálculo do progresso de todos os alunos do curso.</p>
-              </div>
-              <DialogFooter>
-                <DialogClose asChild><Button type="button" variant="secondary">Cancelar</Button></DialogClose>
-                <Button type="submit" isLoading={saveEdit.isPending}>Salvar</Button>
-              </DialogFooter>
+      <Janela open={!!edita} onOpenChange={(v) => { if (!v) setEdita(null); }}>
+        <JanelaPainel titulo="Editar curso" descricao="Disciplinas, núcleos e marcos mudam importando a matriz de novo."
+          rodape={<><JanelaFechar asChild><Botao variante="linha">Cancelar</Botao></JanelaFechar><Botao type="submit" form="editar-curso" carregando={salvar.isPending}>Salvar</Botao></>}>
+          {edita && (
+            <form id="editar-curso" className="space-y-4" onSubmit={(e) => { e.preventDefault(); salvar.mutate(); }}>
+              <Campo rotulo="Nome"><Entrada required minLength={3} value={edita.name} onChange={(e) => setEdita({ ...edita, name: e.target.value })} /></Campo>
+              <Campo rotulo="Carga horária total" ajuda="Em horas. Muda a porcentagem de todos os alunos do curso."><Entrada type="number" min={1} required value={edita.horas} onChange={(e) => setEdita({ ...edita, horas: e.target.value })} /></Campo>
             </form>
           )}
-        </DialogContent>
-      </Dialog>
+        </JanelaPainel>
+      </Janela>
 
-      <DangerDialog
-        open={!!target}
-        title={target?.mode === "purge" ? `Apagar "${target?.name}" definitivamente` : `Excluir "${target?.name}"`}
-        keyword={target?.slug ?? ""}
-        confirmLabel={target?.mode === "purge" ? "Apagar definitivamente" : "Mover para a lixeira"}
-        pending={doTrash.isPending || doPurge.isPending}
-        error={dialogErr}
-        onClose={() => { setTarget(null); setDialogErr(""); }}
-        onConfirm={(typed) => (target?.mode === "purge" ? doPurge.mutate(typed) : doTrash.mutate(typed))}
-      >
-        {target?.mode === "purge" ? (
-          <p>Esta ação é <b className="text-foreground">irreversível</b>. O curso, sua matriz e todo o progresso dos alunos matriculados nele serão removidos agora.</p>
-        ) : (
+      <JanelaPerigo aberta={!!alvo} palavra={alvo?.slug ?? ""} titulo={alvo?.modo === "apagar" ? `Apagar ${shortCourse(alvo.name)} de vez` : `Excluir ${shortCourse(alvo?.name ?? "")}`} confirmar={alvo?.modo === "apagar" ? "Apagar de vez" : "Mover para a lixeira"}
+        enviando={jogarFora.isPending || apagar.isPending} erro={erro} onFechar={fechar} onConfirmar={(d) => (alvo?.modo === "apagar" ? apagar.mutate(d) : jogarFora.mutate(d))}>
+        {alvo?.modo === "apagar" ? <p>O curso, a matriz e todo o progresso dos alunos dele somem agora. Não dá para desfazer.</p> : (
           <>
-            <p>O curso sai do catálogo e deixa de aceitar matrículas, mas nada é apagado por <b className="text-foreground">{retention} dias</b>: dá para restaurar nesse prazo.</p>
-            {impact.data && (
-              <ul className="bg-background mt-3 flex flex-col gap-1 rounded-lg border p-3">
-                <li><b className="num text-foreground text-base">{impact.data.enrollments}</b> matrícula(s)</li>
-                <li><b className="num text-foreground text-base">{impact.data.subjects}</b> disciplina(s) na matriz</li>
-                <li><b className="num text-foreground text-base">{impact.data.statuses}</b> registro(s) de progresso de alunos</li>
-              </ul>
-            )}
+            <p>O curso sai do catálogo e deixa de aceitar matrículas. Nada é apagado por {dias} dias, e nesse prazo dá para restaurar.</p>
+            {impacto && <p className="mt-3 text-tinta">Isso atinge <b>{num(impacto.enrollments)}</b> {impacto.enrollments === 1 ? "matrícula" : "matrículas"}, <b>{num(impacto.subjects)}</b> disciplinas e <b>{num(impacto.statuses)}</b> marcações de progresso.</p>}
           </>
         )}
-      </DangerDialog>
-    </div>
+      </JanelaPerigo>
+    </>
   );
 }

@@ -48,24 +48,35 @@ function buildInit(init: RequestInit): RequestInit {
   };
 }
 
-// Evita várias renovações simultâneas: todas compartilham a mesma promise.
-let refreshing: Promise<boolean> | null = null;
-async function tryRefresh(): Promise<boolean> {
-  refreshing ??= (async () => {
+/**
+ * Resultado de uma tentativa de renovar a sessão. Só um "não" explícito do servidor (401/403)
+ * encerra a sessão. Limite de requisições (429), erro do servidor (5xx) e queda de rede são
+ * "indisponivel": a pessoa continua logada e o app tenta de novo.
+ */
+export type Renovacao = { tipo: "ok" } | { tipo: "expirada" } | { tipo: "indisponivel"; esperar: number };
+
+// Evita várias renovações simultâneas: todas compartilham a mesma promise. Isso também importa
+// para a segurança: dois refreshes com o mesmo cookie disparariam a detecção de reuso do token.
+let renovando: Promise<Renovacao> | null = null;
+export function renovarSessao(): Promise<Renovacao> {
+  renovando ??= (async (): Promise<Renovacao> => {
     try {
       const res = await fetch(`${API_URL}/auth/refresh`, { method: "POST", credentials: "include" });
-      if (!res.ok) { setAccessToken(null); return false; }
-      const { accessToken: next } = await res.json();
-      setAccessToken(next);
-      return true;
+      if (res.ok) {
+        setAccessToken(((await res.json()) as { accessToken: string }).accessToken);
+        return { tipo: "ok" };
+      }
+      if (res.status === 401 || res.status === 403) { setAccessToken(null); return { tipo: "expirada" }; }
+      // o @fastify/rate-limit manda Retry-After em segundos; sem ele, 15 s
+      const s = Number(res.headers.get("retry-after"));
+      return { tipo: "indisponivel", esperar: Number.isFinite(s) && s > 0 ? Math.min(s, 60) : 15 };
     } catch {
-      setAccessToken(null);
-      return false;
+      return { tipo: "indisponivel", esperar: 10 };
     } finally {
-      refreshing = null;
+      renovando = null;
     }
   })();
-  return refreshing;
+  return renovando;
 }
 
 /** Faz a requisição; em 401 tenta renovar UMA vez e repete. */
@@ -73,8 +84,9 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   let res = await fetch(`${API_URL}${path}`, buildInit(init));
 
   if (res.status === 401 && !path.startsWith("/auth/")) {
-    const ok = await tryRefresh();
-    if (ok) res = await fetch(`${API_URL}${path}`, buildInit(init));
+    const r = await renovarSessao();
+    if (r.tipo === "ok") res = await fetch(`${API_URL}${path}`, buildInit(init));
+    else if (r.tipo === "indisponivel") throw new ApiError(503, "O servidor está ocupado. Tente em instantes.");
   }
 
   if (!res.ok) {

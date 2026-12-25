@@ -1,10 +1,8 @@
 # Painel Acadêmico — frontend (Next.js)
 
 App Router + TypeScript + Tailwind CSS v4, consumindo a API Fastify em `../backend`.
-O desenho parte de templates abertos da [Tremor](https://tremor.so) (MIT): o
-**template-dashboard** no app, o **template-solar** no site público e o login do
-**template-overview** — detalhes em [`../docs/DESIGN.md`](../docs/DESIGN.md) e
-[`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
+O sistema visual é próprio; o raciocínio está em [`../docs/DESIGN.md`](../docs/DESIGN.md) e os
+créditos (ícones e fontes) em [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
 
 ```bash
 npm install
@@ -28,13 +26,13 @@ A API precisa estar de pé (`cd ../backend && npm run dev`). O endereço vem de
 ## Mapa de rotas
 
 ```
-/                        site público (Server Component, template-solar)
-/entrar · /cadastro      autenticação            ·  grupo (auth), login do template-overview
+/                        site público (céu, prédio e ipê com a matriz de exemplo)
+/entrar · /cadastro      autenticação            ·  grupo (auth)
 /convite/[token]         define a senha do convite
 /painel                  visão geral do aluno    ┐
 /painel/disciplinas      tabela com lote/gaveta  │
 /painel/mapa             mapa de pré-requisitos  │
-/painel/extras                                   │  sidebar do template-dashboard
+/painel/extras                                   │
 /painel/historico                                │  (AppShell area="student")
 /painel/recomendacoes                            │
 /painel/cronograma                               │
@@ -54,22 +52,19 @@ A API precisa estar de pé (`cd ../backend && npm run dev`). O endereço vem de
 src/
 ├─ app/                    rotas (App Router); grupos (auth) e segmentos painel/ e admin/
 ├─ components/
-│  ├─ tremor/              componentes Tremor Raw portados (Tailwind v4, acento = escala brand-*)
-│  ├─ fx/                  grafismos e movimento (faixa de topo, anel, gráficos pequenos, confete)
-│  ├─ admin/               peças das telas de gestão
-│  ├─ layout/              sidebar, gaveta, seletor de curso, perfil, paleta de comandos
-│  ├─ overview/            cartões da visão geral
-│  ├─ data-table/          DataTable (TanStack) com seleção e barra de comandos em lote
-│  ├─ site/                seções do site público
-│  ├─ ui/ · charts/        primitivas das páginas antigas, com a pele da Tremor
-│  ├─ subject-drawer.tsx   gaveta da disciplina (requisitos, libera, marcações, anotação)
-│  └─ schedule/            "puxar do meu semestre" (RF-29)
+│  ├─ kit/                 botões, campos, camadas, tabela, medidores e gráficos (Radix por baixo)
+│  ├─ arte/                céu, prédio, ipê, peças das páginas e a Cena que abre cada tela
+│  ├─ layout/              trilho, topo, paleta de comandos, faixa da instância
+│  ├─ painel/              peças do aluno: ficha da disciplina, relógio do dia, régua de horas
+│  ├─ admin/               peças da gestão: convites, conta, importar matriz, registro, fachada
+│  └─ site/                demonstrações da página pública
 ├─ hooks/                  dados do aluno (queryKey centralizadas) e avisos
 └─ lib/
    ├─ api/                 cliente HTTP, endpoints tipados, tipos e a pista de sessão
    ├─ auth-store.ts        sessão e matrícula selecionada (Zustand)
    ├─ curriculum-graph.ts  topologia da matriz (requisitos, liberadas, camadas)
-   ├─ chart-utils.ts       cores e domínio dos gráficos (Tremor)
+   ├─ appearance.ts · cores.ts   destaque/trilho da pessoa e cores com significado
+   ├─ diagrama.ts          traçado do mapa curricular
    ├─ monitoring.ts        reporte de erro opcional
    └─ csv.ts · sigaa.ts    exportação e parser de horário
 ```
@@ -82,18 +77,20 @@ renderizar o painel no servidor deixaria a sessão sem como se renovar. Server C
 cuidam da casca estática (site, layouts, metadados) e os dados vêm por TanStack Query.
 
 **Tema segue o sistema.** `defaultTheme="system"`; a escolha (Claro / Escuro / Sistema) é salva
-na conta. O site público é sempre claro (como o template-solar) — a rota `/` força o tema.
+na conta.
 
-**Cor de destaque e barra lateral (v12).** A escala `brand-*` troca de paleta pelo
-`data-accent` do `<html>` e a barra lateral tem três peles (`data-sidebar`) — ver
-`lib/appearance.ts` e `docs/DESIGN.md` §0. Cores de situação ficam fixas em `lib/palette.ts`.
+**Cor de destaque e trilho.** `data-accent` e `data-sidebar` no `<html>` trocam as variáveis CSS;
+a arte acompanha. Cores de situação e de composição são fixas.
 
-**Contraste antes de fidelidade.** Os tons de laranja do template-solar não passam no WCAG AA
-com texto branco; botões e textos de acento usam `orange-700` no claro (5,23:1). A tabela de
-contrastes está em `docs/DESIGN.md`.
+**Só existem as cores do projeto.** `globals.css` apaga a paleta padrão do Tailwind
+(`--color-*: initial`), então `bg-blue-500` não gera nada. Use os tokens (`bg-plano`, `text-tinta2`).
 
-**Gráficos.** O `LineChart` da Tremor usa recharts; barras, anel e barra empilhada são HTML/SVG
-sem biblioteca.
+**Arte.** `python3 ../design/arte/gerar.py` reescreve o sprite e os arquivos marcados `GERADO`.
+
+**Gráficos** em HTML e SVG, sem biblioteca (`components/kit/graficos.tsx`).
+
+**Servidor ocupado não é sessão expirada.** Só 401/403 na renovação encerra a sessão. Com 429, 5xx
+ou queda de rede, o app mostra uma espera com contagem (usa o `Retry-After`) e tenta de novo.
 
 **Tokens de cor com `@theme inline`.** Sem o `inline`, o Tailwind resolve a cor no build e
 utilitários com opacidade (`bg-muted/60`) congelam num dos temas.

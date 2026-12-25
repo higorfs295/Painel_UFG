@@ -40,7 +40,7 @@ test("o texto secundário passa em AA nos dois temas", async ({ page }) => {
     .getByRole("link", { name: "Histórico", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Histórico acadêmico" })).toBeVisible();
 
-  // texto secundário do desenho Tremor: gray-500 no claro, gray-400 no escuro
+  // texto secundário: a tinta clara (tinta2) nos dois temas
   for (const tema of ["dark", "light"] as const) {
     await page.evaluate((t) => {
       document.documentElement.classList.toggle("dark", t === "dark");
@@ -50,7 +50,7 @@ test("o texto secundário passa em AA nos dois temas", async ({ page }) => {
     // espera as cores de fundo terminarem de transicionar antes de medir
     await page.waitForTimeout(400);
 
-    const r = await contraste(page, "main p.text-gray-500");
+    const r = await contraste(page, "main p.text-tinta2");
     expect(r, `contraste do texto secundário no tema ${tema}`).toBeGreaterThanOrEqual(4.5);
   }
 });
@@ -63,7 +63,7 @@ test("o item ativo da barra lateral se distingue dos demais", async ({ page }) =
   await expect(ativo).toHaveAttribute("aria-current", "page");
   await expect(inativo).not.toHaveAttribute("aria-current", "page");
 
-  // no template da Tremor o indicador é a cor de acento no texto do item ativo
+  // o item da página atual tem fundo de destaque, e a tinta muda junto
   const cor = (el: HTMLElement | SVGElement) => getComputedStyle(el).color;
   expect(await ativo.evaluate(cor), "o item ativo precisa ter cor própria").not.toBe(await inativo.evaluate(cor));
 });

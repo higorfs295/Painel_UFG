@@ -9,7 +9,7 @@ geral é testar **comportamento** (o que o usuário/consumidor da API observa), 
 | --- | --- | --- | --- | --- |
 | **Unitários** (43) | `backend/test/unit/` | domínio puro: grafo, somas, parser SIGAA, período, histórico/MGA, conquistas, crypto, cache | ~ms | nada |
 | **Integração** (76) | `backend/test/integration/` | rotas HTTP reais (zod→posse→serviço→domínio→Prisma), auth, concorrência, gestão acadêmica, **cifra de campo**, **lixeira de cursos**, **cronograma inteligente**, o **alias de namespace** e, na v12, aparência, configurações em runtime, avisos agendados, relatório agregado com supressão de grupos pequenos, importação de usuários, matriz como arquivo e busca na auditoria (`v12.test.ts`) | ~s | Postgres |
-| **E2E** (20) | `web/e2e/` | passeio por todas as rotas dos dois papéis, fluxos completos (simulação, lote, anotação, extras, grade por teclado, períodos, lixeira, paleta), modo aluno do admin, aparência, convite/remoção, relatório, e guardas visuais (contraste do texto e do botão nas cinco cores de destaque) | ~35s | stack inteira |
+| **E2E** (22) | `web/e2e/` | passeio por todas as rotas dos dois papéis, fluxos completos (simulação, lote, anotação, extras, grade por teclado, períodos, lixeira, paleta), modo aluno do admin, aparência, convite/remoção, relatório, e guardas visuais (contraste do texto e do botão nas cinco cores de destaque), sessão que sobrevive ao 429 | ~35s | stack inteira |
 
 Filosofia: a lógica acadêmica (a parte com mais nuance) fica em funções puras testadas em
 milissegundos; a integração garante que a orquestração HTTP (validação, posse, transação) está
@@ -88,15 +88,16 @@ Isolamento: cada teste cria SEUS usuários/cursos com identificadores únicos (`
 
 ### 3.3 E2E — Playwright, o usuário de verdade
 
-13 testes em `web/e2e/`, rodando em série contra a conta do seed:
+22 testes em `web/e2e/`, rodando em série contra a conta do seed:
 
 - `smoke.spec` — a **página pública**; o aluno percorrendo as 9 telas do painel e o admin as
-  7 de gestão, cada passagem exigindo o título certo, **zero erro de console** e nenhum
-  vazamento de largura; as duas guardas de rota (papel errado e sem sessão).
+  de gestão, cada passagem exigindo o título certo, **zero erro de console** e nenhum
+  vazamento de largura, no computador e em 390 px; as duas guardas de rota (papel errado e sem sessão).
 - `fluxos.spec` — o que escreve no servidor: simular/limpar disciplina; extra "em andamento"
   com reclassificação de categoria; cenário de cronograma com navegação por teclado e
   pintura; agendamento de virada de período; paleta de comandos (Ctrl+K); e a lixeira de
-  cursos recusando confirmação errada (RF-28).
+  cursos recusando confirmação errada (RF-28); e a sessão, que aguenta um 429 na renovação e
+  termina num 401.
 
 Convenções: seletores por **papel/rótulo acessível** (`getByRole`, `getByLabel`) — se o teste
 não acha, um leitor de tela também não; asserções que aguardam o servidor usam o auto-retry
@@ -122,11 +123,17 @@ nenhuma substitui a outra.
 | Job | Faz |
 | --- | --- |
 | `backend` | Postgres de serviço → `prisma migrate deploy` → typecheck → unit → integração |
-| `frontend` | `tsc --noEmit` + `vite build` |
-| `e2e` | Postgres → migrate+seed → API em background → Playwright/chromium → artefato do report em falha |
+| `web` | `npm run typecheck` (tsc) + `npm run build` (Next) |
+| `e2e` | Postgres → migrate+seed → API em background → Playwright/chromium → em falha, contagem de 429 + fim dos logs e artefato `playwright-test-results` |
 
 Verde no CI é pré-condição de merge. Se o e2e falhar só no CI, baixe o artefato
-`playwright-report` da run para ver screenshots/trace.
+`playwright-test-results` da run para ver o trace de cada teste que falhou.
+
+O job de E2E sobe dois tetos de rate limit, **só nele**: `AUTH_RATE_LIMIT_MAX` (login, convite,
+reset) e `RATE_LIMIT_MAX` (geral). Todos os testes saem do mesmo IP (127.0.0.1), e a suíte faz
+~265 requisições em ~30 segundos — mais que o dobro do teto geral padrão (120/min por IP). Com o
+padrão, testes caíam ao acaso com 429 e a suíte se arrastava por minutos esperando. Em produção
+os padrões continuam valendo (ver `docs/SEGURANCA.md` §3.1).
 
 ## 5. Escrevendo o próximo teste (receitas)
 
@@ -157,9 +164,16 @@ Nunca "conserte" drift editando migração já commitada.
 "ajustar o número": ele diz qual regra o valor codifica. Se a regra mudou de propósito, atualize
 número **e** comentário; se não mudou, o bug é seu.
 
-**E2E vermelho só no CI** → baixe o artefato `playwright-report` da run (Actions → run → Artifacts):
-tem screenshot, trace navegável (`npx playwright show-trace trace.zip`) e o passo exato da falha.
-Local, rode com `--headed` para assistir: `node node_modules/@playwright/test/cli.js test --headed`.
+**E2E vermelho só no CI** → baixe o artefato `playwright-test-results` da run (Actions → run →
+Artifacts): tem o trace navegável de cada teste que falhou (`npx playwright show-trace trace.zip`)
+e o passo exato da falha. Local, rode com `--headed` para assistir:
+`node node_modules/@playwright/test/cli.js test --headed`.
+
+**E2E que cai ao acaso, cada vez num teste diferente** → olhe primeiro a linha "respostas 429" do
+passo *Logs em caso de falha*. Se for maior que zero, a suíte estourou o rate limit por IP. Ao
+reproduzir o CI na sua máquina, cuidado: o Prisma Client carrega o `backend/.env` sozinho (sem
+sobrescrever o que já está no ambiente). Exporte os valores do job (`RATE_LIMIT_MAX`,
+`AUTH_RATE_LIMIT_MAX`), senão o teto do seu `.env` local esconde o problema.
 
 **E2E local não loga** → `E2E_USER_PASSWORD` não chegou (no git-bash do Windows use a forma
 `node node_modules/@playwright/test/cli.js`, não `npx`) ou o seed local usa outra senha.

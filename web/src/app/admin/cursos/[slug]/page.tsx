@@ -1,159 +1,106 @@
 "use client";
 
-// Admin · uma matriz por dentro (v12): composições, marcos e a lista de disciplinas com
-// requisitos, nível na cadeia de pré-requisitos e quantas disciplinas cada uma libera.
-// É a mesma topologia do Mapa curricular do aluno (lib/curriculum-graph), em forma de tabela.
+// Uma matriz por dentro: núcleos, marcos e a lista de disciplinas com o que cada uma exige, a
+// profundidade na cadeia e quantas libera. É a mesma topologia do Mapa curricular do aluno.
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import toast from "react-hot-toast";
-import { RiArrowLeftLine, RiBarChartBoxLine, RiDownloadLine, RiNodeTree, RiFlagLine, RiPieChart2Line } from "@remixicon/react";
+import { Cena } from "@/components/arte/cena";
+import { Bloco, Botao, Busca, Cab, Carregando, Codigo, Etiqueta, Filtros, Mostradores, Numero, Tabela, Td, Th, Tr, Vazio } from "@/components/kit";
+import { shortCourse } from "@/components/layout/topo";
+import { ApiError } from "@/lib/api/client";
 import { courses } from "@/lib/api/endpoints";
-import { buildGraph } from "@/lib/curriculum-graph";
-import { compositionTone, tone } from "@/lib/palette";
+import { corDaComposicao } from "@/lib/cores";
 import { downloadJSON } from "@/lib/csv";
-import { PageBanner } from "@/components/fx/page-banner";
-import { Donut, DonutLegend } from "@/components/fx/donut";
-import { Panel, Pill } from "@/components/admin/panel";
-import { shortCourse } from "@/components/layout/course-switcher";
-import { Button } from "@/components/tremor/Button";
-import { Searchbar } from "@/components/tremor/Searchbar";
-import { Segmented } from "@/components/ui";
-import { cx, num } from "@/lib/utils";
+import { buildGraph } from "@/lib/curriculum-graph";
+import { num } from "@/lib/utils";
 
-const KINDS = [
-  { v: "all", label: "Todas" }, { v: "ob", label: "Obrigatórias" }, { v: "opt", label: "Optativas" },
-  { v: "NC", label: "Núcleo comum" }, { v: "NE", label: "Núcleo específico" },
-] as const;
+const TIPOS = [{ v: "todas", rotulo: "Todas" }, { v: "ob", rotulo: "Obrigatórias" }, { v: "opt", rotulo: "Optativas" }] as const;
 
 export default function AdminCursoDetalhePage() {
   const { slug } = useParams<{ slug: string }>();
-  const { data: course, isLoading, isError } = useQuery({ queryKey: ["course", slug], queryFn: () => courses.detail(slug) });
-  const graph = useMemo(() => (course ? buildGraph(course) : null), [course]);
+  const { data: c, error } = useQuery({ queryKey: ["course", slug], queryFn: () => courses.detail(slug) });
+  const g = useMemo(() => (c ? buildGraph(c) : null), [c]);
   const [q, setQ] = useState("");
-  const [kind, setKind] = useState<(typeof KINDS)[number]["v"]>("all");
-
-  const rows = useMemo(() => {
-    if (!course) return [];
+  const [tipo, setTipo] = useState<(typeof TIPOS)[number]["v"]>("todas");
+  const linhas = useMemo(() => {
     const n = q.trim().toLowerCase();
-    return course.subjects.filter((s) =>
-      (!n || s.name.toLowerCase().includes(n) || s.code.toLowerCase().includes(n) || String(s.seq) === n) &&
-      (kind === "all" || (kind === "ob" ? s.groupOpt === 0 : kind === "opt" ? s.groupOpt > 0 : s.nucleus === kind)));
-  }, [course, q, kind]);
+    return (c?.subjects ?? []).filter((s) => (tipo === "todas" || (tipo === "ob") === (s.groupOpt === 0)) && (!n || s.name.toLowerCase().includes(n) || s.code.toLowerCase().includes(n) || String(s.seq) === n));
+  }, [c, q, tipo]);
 
-  if (isError) return (
+  if (error) return (
     <div className="max-w-xl">
-      <h1>Curso não encontrado</h1>
-      <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">O endereço pode estar errado, ou o curso foi para a lixeira.</p>
-      <Button asChild variant="secondary" className="mt-4"><Link href="/admin/cursos">Voltar aos cursos</Link></Button>
+      <h1 className="text-[2.4rem]">{error instanceof ApiError && error.status === 404 ? "Curso não encontrado" : "A matriz não carregou"}</h1>
+      <p className="mt-2">{error instanceof ApiError && error.status === 404 ? "O endereço pode estar errado, ou o curso está na lixeira." : "Confira a conexão e abra a página de novo."}</p>
+      <Botao asChild className="mt-4"><Link href="/admin/cursos">Voltar aos cursos</Link></Botao>
     </div>
   );
-  if (isLoading || !course || !graph) return <div className="flex flex-col gap-6"><div className="skeleton h-40" /><div className="skeleton h-96" /></div>;
+  if (!c || !g) return <div className="space-y-6"><Carregando className="h-44" /><Carregando className="h-96" /></div>;
 
-  const slices = course.requirements.map((r, i) => ({ label: r.label, value: r.hours, tone: compositionTone(r.key, i) }));
-  const ob = course.subjects.filter((s) => s.groupOpt === 0).length;
-
+  const soma = c.requirements.reduce((s, r) => s + r.hours, 0);
+  async function baixar() {
+    try { downloadJSON(`matriz-${c!.slug}.json`, await courses.exportMatrix(c!.slug)); } catch { toast.error("A matriz não foi baixada. Tente de novo."); }
+  }
   return (
-    <div className="flex flex-col gap-6">
-      <PageBanner eyebrow="Matriz curricular" icon={RiNodeTree} title={shortCourse(course.name)}
-        description={<>{course.name} · <code>{course.slug}</code> · {num(course.totalHours)} h no total</>}
-        actions={<>
-          <Button asChild variant="secondary"><Link href="/admin/cursos"><RiArrowLeftLine className="-ml-0.5 mr-1.5 size-4" aria-hidden="true" />Cursos</Link></Button>
-          <Button variant="secondary" onClick={async () => { downloadJSON(`matriz-${course.slug}.json`, await courses.exportMatrix(course.slug)); toast.success("Matriz baixada."); }}>
-            <RiDownloadLine className="-ml-0.5 mr-1.5 size-4" aria-hidden="true" />Baixar JSON
-          </Button>
-          <Button asChild><Link href={`/admin/relatorios?curso=${course.slug}`}><RiBarChartBoxLine className="-ml-0.5 mr-1.5 size-4" aria-hidden="true" />Relatório</Link></Button>
-        </>}
-        aside={
-          <div className="flex gap-6 text-sm">
-            {([["disciplinas", course.subjects.length], ["obrigatórias", ob], ["níveis", graph.maxDepth + 1]] as const).map(([k, v]) => (
-              <div key={k}><span className="block text-2xl font-semibold tabular-nums text-gray-900 dark:text-gray-50">{v}</span><span className="text-xs text-gray-500 dark:text-gray-400">{k}</span></div>
-            ))}
-          </div>
-        }
-      />
+    <>
+      <Cena peca="maquete" titulo={shortCourse(c.name)} descricao={c.name === shortCourse(c.name) ? `Matriz ${c.slug}` : c.name}
+        acoes={<>
+          <Botao asChild icone="barras"><Link href={`/admin/relatorios?curso=${c.slug}`}>Ver relatório</Link></Botao>
+          <Botao variante="linha" icone="baixar" onClick={baixar}>Baixar a matriz</Botao>
+          <Botao asChild variante="liso" icone="esquerda"><Link href="/admin/cursos">Todos os cursos</Link></Botao>
+        </>} />
+      <Mostradores className="mt-6">
+        <Numero valor={`${num(c.totalHours)} h`} rotulo="Carga total" /><Numero valor={c.subjects.length} rotulo="Disciplinas" nota={`${c.subjects.filter((s) => s.groupOpt === 0).length} obrigatórias`} />
+        <Numero valor={g.maxDepth + 1} rotulo="Níveis de cadeia" nota="o caminho mais longo de pré-requisitos" /><Numero valor={c.milestones.length} rotulo="Marcos de horas" />
+      </Mostradores>
 
-      <div className="grid gap-6 lg:grid-cols-3">
-        <Panel icon={RiPieChart2Line} tone="cyan" id="composicao" title="Composição" description="horas mínimas por núcleo">
-          <div className="flex flex-col items-center gap-5">
-            <Donut data={slices} label="Composição curricular em horas" size={140}>
-              <div><span className="text-xl font-semibold tabular-nums text-gray-900 dark:text-gray-50">{num(course.requirements.reduce((s, r) => s + r.hours, 0))}</span>
-                <p className="text-xs text-gray-500 dark:text-gray-400">horas</p></div>
-            </Donut>
-            <div className="w-full"><DonutLegend data={slices} unit=" h" /></div>
-          </div>
-        </Panel>
-        <Panel className="lg:col-span-2" icon={RiFlagLine} tone="amber" id="marcos" title="Marcos de horas" description="destravam disciplinas que exigem carga integralizada (ex.: estágio)">
-          {course.milestones.length === 0 ? <p className="text-sm text-gray-500 dark:text-gray-400">Esta matriz não tem marcos.</p> : (
-            <ol className="relative flex flex-col gap-4 border-l-2 border-dashed border-amber-300 pl-6 dark:border-amber-500/40">
-              {[...course.milestones].sort((a, b) => a.hours - b.hours).map((m) => {
-                const gated = [...graph.milestones.entries()].filter(([, keys]) => keys.includes(m.key)).map(([seq]) => graph.bySeq.get(seq)!);
-                return (
-                  <li key={m.key} className="relative">
-                    <span className="absolute -left-[33px] grid size-4 place-items-center rounded-full bg-amber-500 ring-4 ring-white dark:ring-gray-950" aria-hidden="true" />
-                    <p className="text-sm font-semibold text-gray-900 dark:text-gray-50">{m.key} · {num(m.hours)} h</p>
-                    <p className="text-xs text-gray-500 dark:text-gray-400">{m.description}</p>
-                    {gated.length > 0 && (
-                      <div className="mt-1.5 flex flex-wrap gap-1">{gated.map((s) => <Pill key={s.seq} tone="amber">{s.code || `#${s.seq}`} {s.name}</Pill>)}</div>
-                    )}
-                  </li>
-                );
+      <div className="mt-6 grid items-start gap-6 xl:grid-cols-2">
+        <Bloco titulo="Composição" descricao="Horas mínimas de cada núcleo.">
+          <div role="img" aria-label={c.requirements.map((r) => `${r.label}: ${r.hours} h`).join("; ")} className="flex h-6 gap-0.5">{c.requirements.map((r, i) => <span key={r.key} style={{ width: `${(r.hours / soma) * 100}%`, background: corDaComposicao(r.key, i) }} />)}</div>
+          <ul className="mt-4 divide-y divide-linha2">
+            {c.requirements.map((r, i) => <li key={r.key} className="flex items-center gap-3 py-2"><span aria-hidden="true" className="size-3" style={{ background: corDaComposicao(r.key, i) }} /><span className="flex-1">{r.label}</span><b className="tabular-nums">{num(r.hours)} h</b><span className="w-12 text-right text-tinta2 tabular-nums">{Math.round((r.hours / soma) * 100)}%</span></li>)}
+          </ul>
+        </Bloco>
+        <Bloco titulo="Marcos de horas" descricao="Quem chega a essa carga pode cursar o que depende dela.">
+          {c.milestones.length === 0 ? <p className="text-tinta2">Esta matriz não tem marcos.</p> : (
+            <ol className="divide-y divide-linha2">
+              {[...c.milestones].sort((a, b) => a.hours - b.hours).map((m) => {
+                const presas = [...g.milestones.entries()].filter(([, k]) => k.includes(m.key)).map(([seq]) => g.bySeq.get(seq)?.name).filter(Boolean);
+                return <li key={m.key} className="py-2.5"><p className="flex items-baseline gap-3"><b className="font-placa text-lg">{num(m.hours)} h</b><Codigo>{m.key}</Codigo></p><p>{m.description}</p>{presas.length > 0 && <p className="text-sm text-tinta2">Exigido por {presas.join(", ")}</p>}</li>;
               })}
             </ol>
           )}
-        </Panel>
+        </Bloco>
       </div>
 
-      <section aria-labelledby="disciplinas" className="rounded-lg border border-gray-200 bg-white p-4 shadow-xs sm:p-5 dark:border-gray-800 dark:bg-gray-950">
-        <div className="mb-4 flex flex-wrap items-center gap-3">
-          <h2 id="disciplinas" className="mr-auto text-sm font-semibold text-gray-900 dark:text-gray-50">Disciplinas <span className="font-normal text-gray-500">({rows.length})</span></h2>
-          <Searchbar type="search" placeholder="Nome, código ou nº…" aria-label="Buscar disciplina" value={q} onChange={(e) => setQ(e.target.value)} className="w-full sm:w-64" />
-          <Segmented label="Tipo de disciplina" value={kind} onChange={setKind} options={[...KINDS]} />
-        </div>
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[720px] text-left text-sm">
-            <thead className="border-y border-gray-200 text-xs text-gray-500 dark:border-gray-800 dark:text-gray-400">
-              <tr>
-                <th className="px-2 py-2 font-medium">#</th><th className="px-2 py-2 font-medium">Código</th><th className="px-2 py-2 font-medium">Disciplina</th>
-                <th className="px-2 py-2 text-right font-medium">CH</th><th className="px-2 py-2 font-medium">Núcleo</th>
-                <th className="px-2 py-2 font-medium">Nível</th><th className="px-2 py-2 font-medium">Exige</th><th className="px-2 py-2 text-right font-medium">Libera</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-100 dark:divide-gray-900">
-              {rows.map((s) => {
-                const req = graph.requires.get(s.seq) ?? [];
-                const ms = graph.milestones.get(s.seq) ?? [];
-                const depth = graph.depth.get(s.seq) ?? 0;
-                const lib = graph.unlocks.get(s.seq)?.length ?? 0;
+      <div className="mt-6 flex flex-wrap items-end justify-between gap-3">
+        <Filtros rotulo="Tipo de disciplina" valor={tipo} onChange={setTipo} opcoes={TIPOS.map((t) => ({ ...t, n: c.subjects.filter((s) => t.v === "todas" || (t.v === "ob") === (s.groupOpt === 0)).length }))} />
+        <Busca aria-label="Buscar disciplina" placeholder="Nome, código ou número" value={q} onChange={(e) => setQ(e.target.value)} className="w-full sm:w-72" />
+      </div>
+      <div className="borda mt-3 bg-plano">
+        {linhas.length === 0 ? <Vazio className="px-5" titulo="Nenhuma disciplina com esse filtro" /> : (
+          <Tabela rotulo="Disciplinas da matriz">
+            <Cab><tr><Th>Nº</Th><Th>Código</Th><Th>Disciplina</Th><Th>Horas</Th><Th>Núcleo</Th><Th>Nível</Th><Th>Exige</Th><Th>Libera</Th></tr></Cab>
+            <tbody>
+              {linhas.map((s) => {
+                const pede = g.requires.get(s.seq) ?? [], marcos = g.milestones.get(s.seq) ?? [], nivel = g.depth.get(s.seq) ?? 0;
                 return (
-                  <tr key={s.seq} className="hover:bg-gray-50 dark:hover:bg-gray-900">
-                    <td className="px-2 py-2 tabular-nums text-gray-500">{s.seq}</td>
-                    <td className="px-2 py-2 font-mono text-xs text-gray-700 dark:text-gray-300">{s.code || "—"}</td>
-                    <td className="px-2 py-2 text-gray-900 dark:text-gray-50">{s.name}{s.groupOpt > 0 && <Pill tone="fuchsia" className="ml-2">optativa · grupo {s.groupOpt}</Pill>}</td>
-                    <td className="px-2 py-2 text-right tabular-nums">{s.hours}</td>
-                    <td className="px-2 py-2"><Pill tone={s.nucleus === "NC" ? "cyan" : "indigo"}>{s.nucleus}</Pill></td>
-                    <td className="px-2 py-2">
-                      <span className="flex items-center gap-1.5" title={`nível ${depth} na cadeia de pré-requisitos`}>
-                        {Array.from({ length: Math.min(depth + 1, 8) }, (_, i) => <span key={i} className={cx("h-2.5 w-1 rounded-full", tone("brand").dot)} style={{ opacity: 0.35 + (i / 8) * 0.65 }} aria-hidden="true" />)}
-                        <span className="text-xs tabular-nums text-gray-500">{depth}</span>
-                      </span>
-                    </td>
-                    <td className="px-2 py-2">
-                      <div className="flex flex-wrap gap-1">
-                        {req.map((e) => { const r = graph.bySeq.get(e.from); return r ? <span key={`${e.from}-${e.type}`} title={r.name} className={cx("rounded-sm px-1.5 py-0.5 text-xs ring-1 ring-inset", e.type === "CO" ? tone("sky").soft : tone("gray").soft)}>{e.type === "CO" ? "co " : ""}{r.code || `#${r.seq}`}</span> : null; })}
-                        {ms.map((k) => <span key={k} className={cx("rounded-sm px-1.5 py-0.5 text-xs ring-1 ring-inset", tone("amber").soft)}>{k}</span>)}
-                        {!req.length && !ms.length && <span className="text-xs text-gray-400">—</span>}
-                      </div>
-                    </td>
-                    <td className="px-2 py-2 text-right tabular-nums">{lib || <span className="text-gray-400">0</span>}</td>
-                  </tr>
+                  <Tr key={s.seq}>
+                    <Td className="text-tinta2 tabular-nums">{s.seq}</Td><Td>{s.code ? <Codigo>{s.code}</Codigo> : <span className="text-tinta2">sem código</span>}</Td>
+                    <Td className="min-w-56 font-medium">{s.name}{s.groupOpt > 0 && <span className="block text-sm font-normal text-tinta2">optativa do grupo {s.groupOpt}</span>}</Td>
+                    <Td className="tabular-nums">{s.hours}</Td><Td>{s.nucleus === "NC" ? "Comum" : "Específico"}</Td>
+                    <Td><span className="flex items-end gap-0.5" title={`nível ${nivel + 1} de ${g.maxDepth + 1}`}><span className="mr-1.5 w-4 tabular-nums">{nivel + 1}</span>{Array.from({ length: g.maxDepth + 1 }, (_, i) => <i key={i} aria-hidden="true" className={i <= nivel ? "w-1 bg-tinta2" : "w-1 bg-trava-suave"} style={{ height: 4 + i * 1.5 }} />)}</span></Td>
+                    <Td className="min-w-48">{!pede.length && !marcos.length ? <span className="text-tinta2">nada</span> : <span className="flex flex-wrap gap-1.5">{pede.map((e) => { const r = g.bySeq.get(e.from); return r && <Etiqueta key={`${e.from}${e.type}`} title={r.name} tom={e.type === "CO" ? "co" : "neutro"}>{e.type === "CO" && "junto com "}{r.code || r.name}</Etiqueta>; })}{marcos.map((k) => <Etiqueta key={k} tom="aviso" icone="cadeado">{k}</Etiqueta>)}</span>}</Td>
+                    <Td className="tabular-nums">{g.unlocks.get(s.seq)?.length ?? 0}</Td>
+                  </Tr>
                 );
               })}
             </tbody>
-          </table>
-        </div>
-      </section>
-    </div>
+          </Tabela>
+        )}
+      </div>
+    </>
   );
 }

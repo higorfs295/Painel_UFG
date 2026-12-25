@@ -1,102 +1,62 @@
 "use client";
 
-// Ajuda / Sobre — explica as regras do painel (integralização, estados, SIGAA), as cores e os
-// atalhos. v12: perguntas em acordeão (Accordion da Tremor), legenda de cores e a seção de
-// privacidade (o que o administrador vê e o que não vê).
-import { RiKeyboardLine, RiPaletteLine, RiQuestionLine, RiShieldCheckLine } from "@remixicon/react";
-import { useAuth } from "@/lib/auth-store";
-import { APP_NAME, APP_TAGLINE } from "@/lib/branding";
-import { compositionTone, SITUATION, tone } from "@/lib/palette";
-import { PageBanner } from "@/components/fx/page-banner";
-import { Panel } from "@/components/admin/panel";
-import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/tremor/Accordion";
-import { cx } from "@/lib/utils";
+// Ajuda e sobre: como o painel calcula, o que cada desenho quer dizer, atalhos e quem vê o quê.
+import { Cena } from "@/components/arte/cena";
+import { Bloco, Icone, Janelinha } from "@/components/kit";
+import { APP_NAME } from "@/lib/branding";
+import { ORDEM_SITUACAO, SITUACAO, corDaComposicao } from "@/lib/cores";
 
-const FAQ: { q: string; a: string }[] = [
-  { q: "Como o total integralizado é calculado?",
-    a: "Cada composição (Núcleo Comum, Específico, Optativo, Núcleo Livre, Atividades Complementares) contribui limitada ao seu mínimo — horas além do mínimo de uma composição não adiantam a formatura em outra. Por isso a barra trava em 100%, mas o valor real e o excedente ficam registrados." },
-  { q: "O que significam Aprovada, Cursando e Simulada?",
-    a: "Aprovada conta no total oficial. Cursando (em andamento) e Simulada contam só na projeção (\"como fico se tudo der certo\"), não no oficial. Sem marcação, a disciplina fica pendente." },
-  { q: "Como funcionam os Extras e a reclassificação?",
-    a: "Optativas fora da matriz, Núcleo Livre, Atividades Complementares e registros. Cada extra tem um estado (planejado / em andamento / concluído) e uma categoria editável — um Núcleo Livre pode ser reclassificado como NC, NE ou NE optativa e passa a somar na composição certa." },
-  { q: "Como as recomendações são ranqueadas?",
-    a: "Pelo quanto cada disciplina disponível destrava na matriz (efeito transitivo), com as que liberam obrigatórias vindo primeiro." },
-  { q: "O que é o código do SIGAA no cronograma?",
-    a: "É o código de horário da UFG (ex.: 24M12 = seg/qua, matutino, aulas 1–2). O sistema o interpreta para montar a grade e detectar conflitos entre cenários." },
-  { q: "De onde vem o período letivo / férias?",
-    a: "De um calendário acadêmico global gerido pelos administradores (agendável por data). Sem calendário cadastrado, o sistema sugere pelo mês corrente." },
-  { q: "Como mudo a cor e a barra lateral?",
-    a: "Em Ajustes › Aparência: tema (claro, escuro ou o do sistema), cor de destaque (laranja, azul, violeta, verde ou rosa) e barra lateral (clara, escura ou colorida). A escolha fica salva na sua conta e vale em qualquer aparelho." },
-  { q: "Posso administrar e acompanhar o meu curso com a mesma conta?",
-    a: "Sim. Um administrador escolhe o curso em \"Meu painel\" (no menu do topo da barra lateral) e passa a ter as duas áreas: a gestão e o próprio progresso." },
+const PERGUNTAS: [string, string][] = [
+  ["Como o total integralizado é calculado?", "Cada núcleo (Comum, Específico, Optativo, Livre e Atividades Complementares) soma só até o mínimo dele. Horas além do mínimo de um núcleo não adiantam a formatura em outro, mas ficam registradas como excedente."],
+  ["O que muda entre Aprovada, Cursando e Simulada?", "Aprovada conta no total oficial. Cursando e Simulada contam só na projeção, que mostra como você fica se tudo der certo. Sem marcação, a disciplina está pendente."],
+  ["Como funcionam os Extras?", "São as optativas de fora da matriz, o Núcleo Livre e as atividades complementares. Cada um tem uma situação (planejado, em andamento ou concluído) e uma categoria que você pode trocar. Ao trocar, as horas passam a somar no núcleo certo."],
+  ["Como as recomendações são ordenadas?", "Pelo quanto cada disciplina disponível libera na matriz, direta e indiretamente. As que liberam obrigatórias vêm primeiro."],
+  ["O que é o código do SIGAA no cronograma?", "É o código de horário da UFG. Em 24M12, por exemplo, 24 são segunda e quarta, M é de manhã e 12 são a primeira e a segunda aulas. O painel lê o código, monta a grade e aponta conflitos."],
+  ["De onde vem o período letivo?", "De um calendário que a administração mantém e que vale para todos. Sem calendário cadastrado, o painel sugere o período pelo mês."],
+  ["Como mudo a cor e a barra lateral?", "Em Ajustes, na aba Aparência. Dá para escolher o tema, a cor de destaque e a barra lateral. Fica salvo na conta e vale em qualquer aparelho."],
+  ["Posso administrar e acompanhar o meu curso com a mesma conta?", "Sim. Quem administra escolhe o próprio curso em Meu painel, no menu lateral, e passa a ter as duas áreas."],
 ];
-
-const SHORTCUTS: [string, string][] = [
-  ["Ctrl K", "abre a busca de páginas e comandos"],
-  ["a · c · s · l", "Disciplinas com seleção: aprovada, cursando, simular, limpar"],
-  ["r · m · e · x", "Usuários com seleção (admin): reenviar convite, matricular, encerrar sessões, remover"],
-  ["Esc", "cancela a seleção ou fecha a janela aberta"],
+const NUCLEOS = [["NC", "Núcleo Comum"], ["NEO", "Específico obrigatório"], ["OPT", "Específico optativo"], ["NL", "Núcleo Livre"], ["AC", "Complementares"]] as const;
+const ATALHOS: { teclas: string[]; faz: string }[] = [
+  { teclas: ["Ctrl", "K"], faz: "Ir para qualquer página" },
+  { teclas: ["A"], faz: "Disciplinas marcadas viram aprovadas" }, { teclas: ["C"], faz: "Viram cursando" }, { teclas: ["S"], faz: "Viram simuladas" }, { teclas: ["L"], faz: "Perdem a marcação" },
+  { teclas: ["Esc"], faz: "Desmarca tudo ou fecha a janela" },
 ];
 
 export default function AjudaPage() {
-  const user = useAuth((s) => s.user);
-  const comps = [["NC", "Núcleo Comum"], ["NEO", "Específico obrigatório"], ["OPT", "Específico optativo"], ["NL", "Núcleo Livre"], ["AC", "Complementares"]] as const;
-
   return (
-    <div className="flex flex-col gap-6">
-      <PageBanner eyebrow="Ajuda" icon={RiQuestionLine} title="Ajuda & sobre"
-        description={<>{APP_NAME} — {APP_TAGLINE}. Você está conectado como <b className="font-medium text-gray-900 dark:text-gray-50">{user?.name}</b>{user?.role === "ADMIN" ? " (administrador)" : ""}. Abaixo, como o painel calcula e organiza o seu progresso.</>} />
-
-      <div className="grid gap-6 lg:grid-cols-3">
-        <Panel className="lg:col-span-2" icon={RiQuestionLine} tone="brand" id="faq" title="Perguntas frequentes">
-          <Accordion type="single" collapsible defaultValue={FAQ[0]!.q}>
-            {FAQ.map((f) => (
-              <AccordionItem key={f.q} value={f.q}>
-                <AccordionTrigger>{f.q}</AccordionTrigger>
-                <AccordionContent><p className="leading-6">{f.a}</p></AccordionContent>
-              </AccordionItem>
+    <>
+      <Cena peca="guiche" titulo="Ajuda & sobre" descricao={`Como o ${APP_NAME} calcula o seu progresso, o que cada desenho quer dizer e quem vê os seus dados.`} />
+      <div className="mt-6 grid items-start gap-6 xl:grid-cols-[1.6fr_1fr]">
+        <div className="grid min-w-0 gap-6">
+        <Bloco titulo="Perguntas frequentes" corpo="p-0">
+          <div className="divide-y divide-linha2 border-t border-linha2">
+            {PERGUNTAS.map(([p, r], i) => (
+              <details key={p} open={i === 0} name="perguntas" className="group">
+                <summary className="flex cursor-pointer list-none items-center justify-between gap-4 px-5 py-3.5 font-semibold -outline-offset-3 hover:bg-plano2 [&::-webkit-details-marker]:hidden">{p}<Icone nome="baixo" className="transition-transform duration-150 ease-seco group-open:rotate-180" /></summary>
+                <p className="max-w-[68ch] px-5 pb-5">{r}</p>
+              </details>
             ))}
-          </Accordion>
-        </Panel>
-
-        <div className="flex flex-col gap-6">
-          <Panel icon={RiPaletteLine} tone="violet" id="cores" title="O que cada cor quer dizer" description="fixas — não mudam com a cor de destaque">
-            <p className="text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">Situação da disciplina</p>
-            <ul className="mt-2 grid grid-cols-2 gap-2 text-sm">
-              {Object.entries(SITUATION).map(([k, v]) => (
-                <li key={k} className="flex items-center gap-2"><span className={cx("size-2.5 rounded-full", tone(v.tone).dot)} aria-hidden="true" />{v.label}</li>
-              ))}
-            </ul>
-            <p className="mt-4 text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">Composições</p>
-            <ul className="mt-2 flex flex-col gap-2 text-sm">
-              {comps.map(([k, label], i) => (
-                <li key={k} className="flex items-center gap-2"><span className={cx("h-2 w-6 rounded-full", tone(compositionTone(k, i)).dot)} aria-hidden="true" />{label} <code className="ml-auto text-xs">{k}</code></li>
-              ))}
-            </ul>
-          </Panel>
-          <Panel icon={RiKeyboardLine} tone="cyan" id="atalhos" title="Atalhos de teclado">
-            <dl className="flex flex-col gap-3 text-sm">
-              {SHORTCUTS.map(([k, v]) => (
-                <div key={k} className="flex items-start gap-3">
-                  <dt className="shrink-0"><kbd className="rounded-sm border border-gray-300 bg-gray-50 px-1.5 py-0.5 font-sans text-xs text-gray-700 shadow-xs dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300">{k}</kbd></dt>
-                  <dd className="text-gray-600 dark:text-gray-400">{v}</dd>
-                </div>
-              ))}
-            </dl>
-          </Panel>
+          </div>
+        </Bloco>
+        <div className="grid items-start gap-6 md:grid-cols-2">
+          <Bloco titulo="Cores dos núcleos"><ul className="space-y-2">{NUCLEOS.map(([k, r], i) => <li key={k} className="flex items-center gap-3"><span aria-hidden="true" className="h-3.5 w-7 -skew-x-[18deg]" style={{ background: corDaComposicao(k, i) }} />{r}</li>)}</ul></Bloco>
+          <Bloco titulo="Teclado"><dl className="space-y-2.5">{ATALHOS.map((a) => <div key={a.faz} className="flex items-center gap-3"><dt className="flex w-24 shrink-0 gap-1">{a.teclas.map((t) => <kbd key={t} className="chanfro-p borda min-w-8 bg-plano2 px-2 text-center font-placa text-sm leading-6 font-semibold">{t}</kbd>)}</dt><dd>{a.faz}</dd></div>)}</dl></Bloco>
         </div>
+        </div>
+          <Bloco titulo="O prédio e as janelas" descricao="Na Visão geral, cada janela é uma obrigatória. Estas cores não mudam com a cor de destaque.">
+            <ul className="space-y-3">{ORDEM_SITUACAO.map((s) => <li key={s} className="flex gap-3"><Janelinha s={s} className="mt-1" /><span className="leading-snug"><b>{SITUACAO[s].rotulo}</b><span className="block text-sm text-tinta2">{SITUACAO[s].explica.charAt(0).toUpperCase() + SITUACAO[s].explica.slice(1)}</span></span></li>)}</ul>
+            <p className="mt-4 border-t border-linha2 pt-4">O ipê floresce com o que você faz além das obrigatórias: optativas, Núcleo Livre e complementares.</p>
+          </Bloco>
       </div>
-
-      <Panel icon={RiShieldCheckLine} tone="emerald" id="privacidade" title="Seus dados e quem vê o quê">
-        <ul className="grid gap-4 text-sm leading-6 text-gray-600 md:grid-cols-3 dark:text-gray-400">
-          <li><b className="block text-gray-900 dark:text-gray-50">Só você vê o seu progresso</b>Disciplinas marcadas, notas, faltas, anotações, agenda e cenários aparecem apenas na sua conta.</li>
-          <li><b className="block text-gray-900 dark:text-gray-50">A administração vê números agregados</b>Os relatórios por curso mostram médias e contagens, nunca uma linha por aluno — e somem em cursos com menos de 5 alunos. Notas não entram.</li>
-          <li><b className="block text-gray-900 dark:text-gray-50">O que a administração vê da sua conta</b>Nome, e-mail, matrícula, turno, cursos, data do último login e se há sessão aberta — para convidar, ajustar matrículas e dar suporte.</li>
+      <Bloco className="mt-6" titulo="Quem vê os seus dados">
+        <ul className="grid gap-x-8 gap-y-5 md:grid-cols-3">
+          <li><b className="block">O seu progresso é só seu</b>Disciplinas marcadas, notas, faltas, anotações, agenda e cenários aparecem apenas na sua conta.</li>
+          <li><b className="block">A administração vê somas</b>Os relatórios mostram médias e contagens do curso, nunca uma linha por aluno. Com menos de 5 alunos o relatório não existe, e notas não entram em nenhum.</li>
+          <li><b className="block">Da sua conta, ela vê o cadastro</b>Nome, e-mail, matrícula, turno, cursos, o último login e se há sessão aberta. Serve para convidar, matricular e dar suporte.</li>
         </ul>
-        <p className="mt-4 text-xs text-gray-500 dark:text-gray-400">
-          As regras completas (integralização, composições, importação de matrizes) estão no repositório do projeto, em <code>docs/DOMINIO.md</code>. Dúvidas da sua matrícula: coordenação do curso.
-        </p>
-      </Panel>
-    </div>
+        <p className="mt-5 border-t border-linha2 pt-4 text-tinta2">Dúvida sobre a sua matrícula na universidade é com a coordenação do curso: este painel é independente e não fala com o SIGAA. O código e as regras completas estão <a href="https://github.com/higorfs295/Painel_UFG" className="text-destaque-texto hover:underline">no GitHub</a>.</p>
+      </Bloco>
+    </>
   );
 }
