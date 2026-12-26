@@ -8,7 +8,7 @@ Use um destes canais:
 
 1. **GitHub Security Advisories** (preferido) — aba *Security* → *Report a vulnerability*.
    O relato fica privado até a correção.
-2. **E-mail** — `<SEU E-MAIL DE CONTATO>`, com `[SECURITY]` no assunto.
+2. **E-mail** — `fhigor295@gmail.com`, com `[SECURITY]` no assunto.
 
 Inclua, se possível: passos para reproduzir, impacto que você enxerga, versão/commit afetado e
 qualquer prova de conceito.
