@@ -96,7 +96,7 @@ recebe também os avisos de alunos.
 
 ### Sessões (segurança) `autenticado`
 - **GET /me/sessions** — sessões ativas (só metadados; nunca o token nem o hash).
-- **POST /me/sessions/revoke-others** — encerra as demais, preservando a atual.
+- **POST /me/sessions/revoke-others** — encerra as demais. A atual é trocada por uma nova, no `Set-Cookie` da resposta.
 
 ### Ferramentas de desenvolvimento
 `POST/DELETE /admin/dev/students` e `POST /admin/dev/announcements` geram/limpam massa de dados

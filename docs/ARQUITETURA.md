@@ -387,7 +387,7 @@ A alternativa hospedada sem servidor próprio — passo a passo operacional em
 flowchart LR
   User([Usuário]) -->|HTTPS| Vercel
   subgraph Vercel["Vercel (free) — CDN global"]
-    SPA["Next.js na Vercel<br/>NEXT_PUBLIC_API_URL embutida no build<br/>vercel.json: headers de segurança"]
+    SPA["Next.js na Vercel<br/>NEXT_PUBLIC_API_URL embutida no build<br/>next.config.ts: CSP e headers"]
   end
   SPA -->|"fetch cross-site<br/>Authorization: Bearer + cookie SameSite=None"| Render
   subgraph Render["Render (free) — hiberna s/ tráfego"]

@@ -79,6 +79,8 @@ Padrões cobertos que valem imitar:
 - **Autorização**: todo recurso testa o dono (2xx) e um intruso (403) — `progress.test.ts`.
 - **Concorrência**: `session.test.ts` dispara dois refresh com o MESMO token em `Promise.all`
   e exige exatamente um vencedor (prova do claim atômico).
+- **Camadas da v14**: `camadas.test.ts` cobre a trava por conta (inclusive em rajada e para e-mail
+  sem cadastro), o admin rebaixado, a origem das rotas de cookie e a invalidação dos caches.
 - **Roundtrip**: `account.test.ts` exporta backup → apaga tudo → importa → confere o estado.
 - **Semântica nova ponta a ponta**: `features.test.ts` (ENROLLED, período, senha, admin).
 
@@ -88,7 +90,7 @@ Isolamento: cada teste cria SEUS usuários/cursos com identificadores únicos (`
 
 ### 3.3 E2E — Playwright, o usuário de verdade
 
-22 testes em `web/e2e/`, rodando em série contra a conta do seed:
+26 testes em `web/e2e/`, rodando em série contra a conta do seed:
 
 - `smoke.spec` — a **página pública**; o aluno percorrendo as 9 telas do painel e o admin as
   de gestão, cada passagem exigindo o título certo, **zero erro de console** e nenhum
@@ -98,6 +100,9 @@ Isolamento: cada teste cria SEUS usuários/cursos com identificadores únicos (`
   pintura; agendamento de virada de período; paleta de comandos (Ctrl+K); e a lixeira de
   cursos recusando confirmação errada (RF-28); e a sessão, que aguenta um 429 na renovação e
   termina num 401.
+
+- `seguranca.spec` — a CSP barrando envio para fora, a trava de login, "encerrar as outras
+  sessões" sem derrubar a atual e a página do link de redefinição.
 
 Convenções: seletores por **papel/rótulo acessível** (`getByRole`, `getByLabel`) — se o teste
 não acha, um leitor de tela também não; asserções que aguardam o servidor usam o auto-retry
