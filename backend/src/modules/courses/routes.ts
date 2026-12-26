@@ -5,7 +5,7 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { importCourse } from "../../domain/importCourse.js";
-import { invalidateCourseGraph } from "../../domain/loadCourse.js";
+import { invalidateCourseGraph, loadCourseDetail } from "../../domain/loadCourse.js";
 import { exportCourse, previewImport } from "./matrix.js";
 import { audit } from "../../lib/audit.js";
 import {
@@ -29,13 +29,7 @@ export async function courseRoutes(app: FastifyInstance) {
 
   app.get("/:slug", { preHandler: app.requireAuth }, async (req, reply) => {
     const { slug } = slugParam.parse(req.params);
-    const course = await app.prisma.course.findUnique({
-      where: { slug },
-      include: {
-        requirements: true, milestones: true,
-        subjects: { include: { requires: true }, orderBy: { seq: "asc" } },
-      },
-    });
+    const course = await loadCourseDetail(app.prisma, slug);
     if (!course) return reply.code(404).send({ error: "curso não encontrado" });
     return course;
   });

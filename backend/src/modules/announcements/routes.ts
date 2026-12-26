@@ -54,12 +54,14 @@ export async function announcementRoutes(app: FastifyInstance) {
   // matrícula (ou para todos os cursos). Fixados primeiro, depois mais recentes.
   app.get("/announcements", { preHandler: app.requireAuth }, async (req) => {
     const q = z.object({ limit: z.coerce.number().int().positive().max(50).default(20) }).parse(req.query);
-    const enrollments = await app.prisma.enrollment.findMany({
-      where: { userId: req.user.sub }, select: { courseId: true },
-    });
+    // o papel vem do banco: quem deixou de ser admin para de receber os avisos da gestão na hora
+    const [enrollments, me] = await Promise.all([
+      app.prisma.enrollment.findMany({ where: { userId: req.user.sub }, select: { courseId: true } }),
+      app.prisma.user.findUnique({ where: { id: req.user.sub }, select: { role: true } }),
+    ]);
     const courseIds = enrollments.map((e) => e.courseId);
     // um admin que também cursa (v12: modo aluno) recebe os avisos de alunos
-    const forRole: Audience[] = req.user.role === "ADMIN"
+    const forRole: Audience[] = me?.role === "ADMIN"
       ? (courseIds.length ? ["ALL", "ADMINS", "STUDENTS"] : ["ALL", "ADMINS"])
       : ["ALL", "STUDENTS"];
     const now = new Date();

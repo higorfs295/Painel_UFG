@@ -14,7 +14,7 @@ import { scheduleRoutes, SigaaError } from "./modules/schedules/routes.js";
 import { accountRoutes } from "./modules/account/routes.js";
 import { OwnershipError } from "./lib/ownership.js";
 import { AppError } from "./lib/errors.js";
-import { env, isProd, docsEnabled, API_ALIAS_PREFIX } from "./env.js";
+import { trustProxy, isProd, docsEnabled, API_ALIAS_PREFIX } from "./env.js";
 import { performancePlugin } from "./plugins/performance.js";
 import { docsPlugin } from "./plugins/docs.js";
 import { adminRoutes } from "./modules/admin/routes.js";
@@ -29,7 +29,7 @@ export async function buildApp() {
   const app = Fastify({
     // atrás de proxy/CDN (Render, Caddy): respeita X-Forwarded-For para req.ip
     // (rate limit por IP correto) e X-Forwarded-Proto (cookies Secure).
-    trustProxy: env.TRUST_PROXY === "true",
+    trustProxy,
     // ---- Namespace alias (RNF-11) ------------------------------------------------
     // A API atende no caminho normal (`/auth`, `/me`, `/admin`…) E sob um alias
     // (`/api/auth`, `/api/me`…). Necessário quando frontend e API dividem a MESMA

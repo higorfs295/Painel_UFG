@@ -35,6 +35,32 @@ describe("TtlCache", () => {
     expect(nullCalls).toBe(2);                // null nunca é memorizado
   });
 
+  it("chamadas simultâneas compartilham um cálculo só; erro não fica guardado", async () => {
+    const c = new TtlCache<number>(1000);
+    let n = 0, solta!: () => void;
+    const porta = new Promise<void>((r) => { solta = r; });
+    const calc = async () => { n += 1; await porta; return 7; };
+    const todas = Promise.all([c.wrap("a", calc), c.wrap("a", calc), c.wrap("a", calc)]);
+    solta();
+    expect(await todas).toEqual([7, 7, 7]);
+    expect(n).toBe(1);
+
+    await expect(c.wrap("b", async () => { throw new Error("x"); })).rejects.toThrow("x");
+    expect(await c.wrap("b", async () => 1)).toBe(1);
+  });
+
+  it("invalidar durante o cálculo impede guardar o valor velho", async () => {
+    const c = new TtlCache<number>(1000);
+    let solta!: () => void;
+    const porta = new Promise<void>((r) => { solta = r; });
+    const velho = c.wrap("a", async () => { await porta; return 1; });
+    c.invalidate("a");
+    expect(await c.wrap("a", async () => 2)).toBe(2);
+    solta();
+    expect(await velho).toBe(1);
+    expect(c.get("a")).toBe(2);
+  });
+
   it("invalidate remove uma chave ou tudo; respeita o teto de entradas", () => {
     const c = new TtlCache<number>(1000, 2);
     c.set("a", 1); c.set("b", 2); c.set("c", 3); // estoura o teto -> despeja a mais antiga

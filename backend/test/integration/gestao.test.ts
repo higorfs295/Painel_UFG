@@ -216,12 +216,14 @@ describe("observabilidade e segurança (RF-27)", () => {
 
     const revoked = await app.inject({
       method: "POST", url: "/me/sessions/revoke-others",
-      headers: { ...authHeader(s1.accessToken), cookie: s1.refreshCookie },
+      // sem o cookie: ele tem path=/auth, e o navegador não o manda para /me
+      headers: authHeader(s1.accessToken),
     });
     expect(revoked.json().revoked).toBeGreaterThanOrEqual(1);
 
     // a sessão atual continua válida (consegue rotacionar o refresh)
-    const stillValid = await app.inject({ method: "POST", url: "/auth/refresh", headers: { cookie: s1.refreshCookie } });
+    const atual = `rt=${revoked.cookies.find((c) => c.name === "rt")!.value}`;
+    const stillValid = await app.inject({ method: "POST", url: "/auth/refresh", headers: { cookie: atual } });
     expect(stillValid.statusCode).toBe(200);
   });
 

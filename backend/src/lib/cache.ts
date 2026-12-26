@@ -9,6 +9,7 @@ export type CacheStats = { hits: number; misses: number; size: number; evictions
 
 export class TtlCache<V> {
   readonly #entries = new Map<string, { at: number; value: V }>();
+  readonly #pending = new Map<string, Promise<V | null>>();
   #hits = 0;
   #misses = 0;
   #evictions = 0;
@@ -39,18 +40,27 @@ export class TtlCache<V> {
     this.#entries.set(key, { at: Date.now(), value });
   }
 
-  /** Lê do cache ou resolve e memoriza. `null`/`undefined` NÃO são memorizados (evita cachear "não encontrado"). */
+  /**
+   * Lê do cache ou resolve e memoriza. `null`/`undefined` NÃO são memorizados (evita cachear "não
+   * encontrado"). Quem chega enquanto o valor está sendo calculado espera o mesmo cálculo, em vez
+   * de disparar outro igual. Se a chave for invalidada no meio, o resultado não é guardado.
+   */
   async wrap(key: string, resolve: () => Promise<V | null>): Promise<V | null> {
     const hit = this.get(key);
     if (hit !== undefined) return hit;
-    const value = await resolve();
-    if (value != null) this.set(key, value);
-    return value;
+    const running = this.#pending.get(key);
+    if (running) return running;
+    const mine: Promise<V | null> = resolve().then((value) => {
+      if (value != null && this.#pending.get(key) === mine) this.set(key, value);
+      return value;
+    }).finally(() => { if (this.#pending.get(key) === mine) this.#pending.delete(key); });
+    this.#pending.set(key, mine);
+    return mine;
   }
 
   invalidate(key?: string): void {
-    if (key === undefined) this.#entries.clear();
-    else this.#entries.delete(key);
+    if (key === undefined) { this.#entries.clear(); this.#pending.clear(); }
+    else { this.#entries.delete(key); this.#pending.delete(key); }
   }
 
   get stats(): CacheStats {
