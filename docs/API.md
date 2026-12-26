@@ -252,17 +252,17 @@ Em `pre`/`co`: número = `seq` de outra disciplina; string = `milestoneKey` (req
 
 ### Lixeira de cursos (RF-28) `ADMIN`
 
-Apagar um curso remove, em cascata, as matrículas e todo o progresso de quem cursa. Por isso a
-exclusão tem **duas etapas** e **dupla confirmação**: em ambas o cliente reenvia o `slug` exato no
+**Curso com alunos nunca é apagado**: ele fica guardado na lixeira, com todos os dados, até ser
+restaurado. A exclusão tem **duas etapas** e **dupla confirmação**: em ambas o cliente reenvia o `slug` exato no
 corpo (`confirm`), e o servidor recusa qualquer outro valor com `400` — a validação não é só da UI.
 
 | Rota | O que faz |
 | --- | --- |
-| `GET /courses/:slug/impact` | prévia: quantas matrículas, disciplinas e registros de progresso o expurgo levaria |
+| `GET /courses/:slug/impact` | prévia: quantas matrículas, disciplinas e registros de progresso o curso tem |
 | `DELETE /courses/:slug` | **etapa 1** — move para a lixeira (`deletedAt`); reversível |
-| `GET /courses/trash` | `{ retentionDays, items: [{ id, slug, name, deletedAt, purgeAt, daysLeft, expired }] }` |
+| `GET /courses/trash` | `{ retentionDays, items: [{ id, slug, name, deletedAt, enrollments, protected, purgeAt, daysLeft, expired }] }`. Com alunos: `protected: true`, `purgeAt` e `daysLeft` nulos |
 | `POST /courses/trash/:id/restore` | devolve ao catálogo |
-| `DELETE /courses/trash/:id` | **etapa 2** — expurgo definitivo (só para curso já na lixeira) |
+| `DELETE /courses/trash/:id` | **etapa 2** — expurgo definitivo (só para curso já na lixeira e sem alunos; com alunos → `409`) |
 
 ```bash
 # etapa 1 — para a lixeira (reversível por 7 dias)
@@ -274,7 +274,7 @@ curl -X DELETE http://localhost:3333/courses/engcomp-ufg-2021 \
 
 Enquanto está na lixeira o curso **some do catálogo e não aceita matrículas novas**, mas nenhum
 dado é apagado. Passados `RETENTION_DAYS` (7), o job diário do `server.ts` faz o expurgo
-definitivo. Todas as transições ficam na auditoria (`course.trash`, `course.restore`, `course.purge`).
+definitivo dos que não têm nenhuma matrícula. Todas as transições ficam na auditoria (`course.trash`, `course.restore`, `course.purge`).
 
 ---
 

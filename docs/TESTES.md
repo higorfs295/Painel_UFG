@@ -7,9 +7,9 @@ geral é testar **comportamento** (o que o usuário/consumidor da API observa), 
 
 | Camada | Onde | O que cobre | Custo | Precisa de |
 | --- | --- | --- | --- | --- |
-| **Unitários** (43) | `backend/test/unit/` | domínio puro: grafo, somas, parser SIGAA, período, histórico/MGA, conquistas, crypto, cache | ~ms | nada |
-| **Integração** (76) | `backend/test/integration/` | rotas HTTP reais (zod→posse→serviço→domínio→Prisma), auth, concorrência, gestão acadêmica, **cifra de campo**, **lixeira de cursos**, **cronograma inteligente**, o **alias de namespace** e, na v12, aparência, configurações em runtime, avisos agendados, relatório agregado com supressão de grupos pequenos, importação de usuários, matriz como arquivo e busca na auditoria (`v12.test.ts`) | ~s | Postgres |
-| **E2E** (22) | `web/e2e/` | passeio por todas as rotas dos dois papéis, fluxos completos (simulação, lote, anotação, extras, grade por teclado, períodos, lixeira, paleta), modo aluno do admin, aparência, convite/remoção, relatório, e guardas visuais (contraste do texto e do botão nas cinco cores de destaque), sessão que sobrevive ao 429 | ~35s | stack inteira |
+| **Unitários** (45) | `backend/test/unit/` | domínio puro: grafo, somas, parser SIGAA, período, histórico/MGA, conquistas, crypto, cache | ~ms | nada |
+| **Integração** (89) | `backend/test/integration/` | rotas HTTP reais (zod→posse→serviço→domínio→Prisma), auth, concorrência, gestão acadêmica, **cifra de campo**, **lixeira de cursos**, **cronograma inteligente**, o **alias de namespace** e, na v12, aparência, configurações em runtime, avisos agendados, relatório agregado com supressão de grupos pequenos, importação de usuários, matriz como arquivo e busca na auditoria (`v12.test.ts`) | ~s | Postgres |
+| **E2E** (27) | `web/e2e/` | passeio por todas as rotas dos dois papéis, fluxos completos (simulação, lote, anotação, extras, grade por teclado, períodos, lixeira, paleta), modo aluno do admin, aparência, convite/remoção, relatório, e guardas visuais (contraste do texto e do botão nas cinco cores de destaque), sessão que sobrevive ao 429 | ~35s | stack inteira |
 
 Filosofia: a lógica acadêmica (a parte com mais nuance) fica em funções puras testadas em
 milissegundos; a integração garante que a orquestração HTTP (validação, posse, transação) está
@@ -90,7 +90,7 @@ Isolamento: cada teste cria SEUS usuários/cursos com identificadores únicos (`
 
 ### 3.3 E2E — Playwright, o usuário de verdade
 
-26 testes em `web/e2e/`, rodando em série contra a conta do seed:
+27 testes em `web/e2e/`, rodando em série contra a conta do seed:
 
 - `smoke.spec` — a **página pública**; o aluno percorrendo as 9 telas do painel e o admin as
   de gestão, cada passagem exigindo o título certo, **zero erro de console** e nenhum

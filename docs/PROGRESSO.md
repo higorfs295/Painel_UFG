@@ -430,11 +430,11 @@ Partiu de medição no app rodando, não de lista pronta. Detalhes em `docs/SEGU
 - "Encerrar as outras sessões" e "Alterar senha" derrubavam também a sessão de quem pediu.
 - Redefinir a senha não encerrava as sessões abertas.
 
-**Conhecido, não corrigido:** o expurgo definitivo de um curso **com alunos** falha, porque a chave
-estrangeira `Enrollment_courseId_fkey` é `RESTRICT`. Corrigir apagaria dados de alunos de cursos que
-já estão na lixeira há mais de 7 dias; precisa de decisão.
+- O expurgo da lixeira falhava em curso **com alunos** (o banco recusa) e parava ali, deixando para
+  trás os outros vencidos. Decisão do dono do projeto: curso com alunos **fica protegido**. Não é
+  apagado nem na mão (`409`) nem pelo prazo, e a tela mostra "Guardado" em vez da contagem de dias.
 
-- Testes: **45 unitários + 88 de integração + 26 E2E**.
+- Testes: **45 unitários + 89 de integração + 27 E2E**.
 
 ## Pendências / próximos passos sugeridos
 - **Frontend será substituído** — o backend e o contrato (`/docs`) estão prontos para servir a

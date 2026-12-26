@@ -146,7 +146,10 @@ export type CourseDetail = {
 export type CourseImpact = { retentionDays: number; enrollments: number; subjects: number; statuses: number };
 export type TrashedCourse = {
   id: string; slug: string; name: string; totalHours: number;
-  deletedAt: string; purgeAt: string; daysLeft: number; expired: boolean;
+  deletedAt: string; enrollments: number;
+  /** Tem alunos: fica guardado, sem prazo, e o servidor recusa apagar. */
+  protected: boolean;
+  purgeAt: string | null; daysLeft: number | null; expired: boolean;
 };
 export const courses = {
   list: () => api<CourseSummary[]>("/courses"),

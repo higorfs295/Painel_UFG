@@ -1,5 +1,5 @@
 // RF-28 (lixeira de cursos) e RF-29 (cronograma inteligente): dois recursos em que um erro
-// custa caro — o primeiro apaga dados de todos os alunos de um curso, o segundo aceita ids
+// custa caro — o primeiro poderia apagar dados de todos os alunos de um curso, o segundo aceita ids
 // vindos do cliente. Os testes cobrem justamente as guardas.
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import type { FastifyInstance } from "fastify";
@@ -149,6 +149,36 @@ describe("RF-28 — lixeira de cursos", () => {
     expect(purged).toContain(antigo.slug);
     expect(purged).not.toContain(recente.slug);
     expect(await app.prisma.course.findUnique({ where: { id: recente.id } })).not.toBeNull();
+  });
+
+  it("curso com alunos nunca é apagado: nem na mão, nem pelo prazo, nem travando os outros", async () => {
+    const h = await adminHeader();
+    const comAluno = await freshCourse();
+    const vazio = await freshCourse();
+    const aluno = await createUser(app, { password: null });
+    const enr = await app.prisma.enrollment.create({ data: { userId: aluno.id, courseId: comAluno.id } });
+    const sub = await app.prisma.subject.findFirstOrThrow({ where: { courseId: comAluno.id } });
+    await app.prisma.subjectStatus.create({ data: { enrollmentId: enr.id, subjectId: sub.id, state: "APPROVED", grade: 9 } });
+    // o do aluno venceu primeiro: antes ele derrubava o expurgo e o vazio ficava para trás
+    for (const [c, dias] of [[comAluno, 30], [vazio, 10]] as const) {
+      await app.inject({ method: "DELETE", url: `/courses/${c.slug}`, headers: h, payload: { confirm: c.slug } });
+      await app.prisma.course.update({ where: { id: c.id }, data: { deletedAt: new Date(Date.now() - dias * 864e5) } });
+    }
+
+    const item = async () => (await app.inject({ url: "/courses/trash", headers: h })).json().items.find((c: { id: string }) => c.id === comAluno.id);
+    expect(await item()).toMatchObject({ enrollments: 1, protected: true, purgeAt: null, daysLeft: null, expired: false });
+
+    const manual = await app.inject({ method: "DELETE", url: `/courses/trash/${comAluno.id}`, headers: h, payload: { confirm: comAluno.slug } });
+    expect(manual.statusCode).toBe(409);
+    const purged = await purgeExpiredCourses(app.prisma);
+    expect(purged).toContain(vazio.slug);
+    expect(purged).not.toContain(comAluno.slug);
+    // nada do aluno se perdeu, e o banco recusa mesmo quem passar por fora do serviço
+    expect(await app.prisma.subjectStatus.count({ where: { enrollmentId: enr.id, grade: 9 } })).toBe(1);
+    await expect(app.prisma.course.delete({ where: { id: comAluno.id } })).rejects.toMatchObject({ code: "P2003" });
+
+    const volta = await app.inject({ method: "POST", url: `/courses/trash/${comAluno.id}/restore`, headers: h });
+    expect(volta.statusCode).toBe(200);
   });
 });
 

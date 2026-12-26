@@ -170,6 +170,22 @@ test("lixeira de cursos exige a confirmação do slug (RF-28)", async ({ page })
   await expect(dialogo).toHaveCount(0);
 });
 
+test("na lixeira, curso com alunos aparece guardado e sem o botão de apagar", async ({ page }) => {
+  const base = { totalHours: 300, deletedAt: "2026-01-10T12:00:00.000Z" };
+  // só a listagem é simulada: a regra em si é do servidor e tem teste de integração
+  await page.route("**/courses/trash", (r) => r.fulfill({ json: { retentionDays: 7, items: [
+    { ...base, id: "a", slug: "com-alunos", name: "Curso com alunos", enrollments: 12, protected: true, purgeAt: null, daysLeft: null, expired: false },
+    { ...base, id: "b", slug: "vazio", name: "Curso vazio", enrollments: 0, protected: false, purgeAt: "2026-01-17T12:00:00.000Z", daysLeft: 3, expired: false },
+  ] } }));
+  await loginAdmin(page);
+  await nav(page).getByRole("link", { name: "Cursos", exact: true }).click();
+  const guardado = page.getByRole("listitem").filter({ hasText: "Curso com alunos" });
+  await expect(guardado.getByText("Guardado: 12 alunos")).toBeVisible();
+  await expect(guardado.getByRole("button", { name: "Restaurar" })).toBeEnabled();
+  await expect(guardado.getByRole("button", { name: "Apagar de vez" })).toHaveCount(0);
+  await expect(page.getByRole("listitem").filter({ hasText: "Curso vazio" }).getByRole("button", { name: "Apagar de vez" })).toBeVisible();
+});
+
 // ── v12 ──────────────────────────────────────────────────────────────────────────────
 
 test("admin também acompanha o próprio curso (modo aluno) e volta para a gestão", async ({ page }) => {

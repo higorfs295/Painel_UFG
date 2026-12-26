@@ -327,7 +327,7 @@ flowchart TD
 | Cache do grafo por curso | Matriz é imutável entre importações; evita recarregar ~10² linhas por request. |
 | Cookie `httpOnly` + JWT em memória | Access token não fica em `localStorage` (mitiga XSS); refresh não é acessível por JS. |
 | Backup portável por `seq` | Sobrevive a re-seed/reimportação da matriz (ids mudam, `seq` não). |
-| Exclusão de curso em duas etapas (RF-28) | O `DELETE` cascateia sobre o progresso de todos os alunos; a lixeira dá 7 dias de arrependimento e a confirmação do slug é validada **no servidor**, não só na UI. |
+| Exclusão de curso em duas etapas (RF-28) | Curso com alunos nunca é expurgado (v14): a regra está no serviço e a chave estrangeira `Restrict` a garante no banco. Sem alunos, a lixeira dá 7 dias de arrependimento, e a confirmação do slug é validada **no servidor**, não só na UI. |
 | Sugestões da grade calculadas no servidor (RF-29) | Sigla, CH e cor saem da matriz — o cliente não inventa dados; e o `subjectId` recebido é revalidado contra a matrícula. |
 | Alias `/api` por **reescrita de URL**, não por montagem dupla | Registrar as rotas duas vezes dá a cada caminho o seu próprio balde de rate limit — medido: o teto de login passava de 10 para 20 por IP. `rewriteUrl` resolve antes do roteamento: uma tabela, um balde, métricas que não se dividem. O caminho de entrada fica em `req.raw.originalUrl`, de onde sai o `path` do cookie. |
 

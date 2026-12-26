@@ -1,7 +1,7 @@
 // RF-13 — catálogo de cursos (matriz, requisitos, marcos). Leitura para todos autenticados;
 // escrita/importação de novas matrizes somente ADMIN (é assim que os próximos 2 cursos entram).
-// RF-28 — lixeira: excluir um curso é irreversível para todos os alunos matriculados, então
-// passa por duas etapas (lixeira -> expurgo), ambas exigindo confirmação explícita do slug.
+// RF-28 — lixeira: excluir um curso passa por duas etapas (lixeira -> expurgo), ambas exigindo
+// confirmação explícita do slug. Curso com alunos fica na lixeira e não é expurgado.
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { importCourse } from "../../domain/importCourse.js";
@@ -34,7 +34,7 @@ export async function courseRoutes(app: FastifyInstance) {
     return course;
   });
 
-  // Prévia do estrago: quantas matrículas/disciplinas/status um expurgo levaria.
+  // Prévia: quantas matrículas/disciplinas/status o curso tem. Com matrícula, ele nunca é expurgado.
   // A UI mostra estes números na primeira confirmação.
   app.get("/:slug/impact", { preHandler: app.requireAdmin }, async (req, reply) => {
     const { slug } = slugParam.parse(req.params);
@@ -112,7 +112,7 @@ export async function courseRoutes(app: FastifyInstance) {
     return restored;
   });
 
-  // Etapa 2 — expurgo definitivo (cascade). Exige o curso já na lixeira + slug de novo.
+  // Etapa 2 — expurgo definitivo. Exige o curso já na lixeira, sem alunos (senão 409) + slug de novo.
   app.delete("/trash/:id", { preHandler: app.requireAdmin }, async (req) => {
     const { id } = idParam.parse(req.params);
     const { confirm } = confirmBody.parse(req.body);
