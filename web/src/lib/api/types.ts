@@ -186,6 +186,7 @@ export type CourseReport =
   | (ReportBase & { suppressed: true })
   | (ReportBase & {
       suppressed: false;
+      generatedAt: string;
       progress: { avgPct: number; medianPct: number; histogram: { from: number; to: number; count: number }[] };
       compositions: { key: string; label: string; required: number; avgPct: number; completedPct: number }[];
       milestones: { key: string; hours: number; description: string; reachedPct: number }[];

@@ -35,7 +35,8 @@ export default function EntrarPage() {
       router.replace(u.role === "ADMIN" ? "/admin" : "/painel");
     } catch (e) {
       const status = e instanceof ApiError ? e.status : 0;
-      setErr(status === 429 ? "Muitas tentativas seguidas. Espere um minuto e tente de novo."
+      const min = e instanceof ApiError && e.esperar ? Math.ceil(e.esperar / 60) : 1;
+      setErr(status === 429 ? `Muitas tentativas seguidas. Espere ${min === 1 ? "um minuto" : `${min} minutos`} ou use “Esqueci minha senha”.`
         : status === 0 || status >= 500 ? "O servidor não respondeu. Tente em instantes."
         // mensagem uniforme: não revela se o e-mail existe
         : "E-mail ou senha inválidos.");

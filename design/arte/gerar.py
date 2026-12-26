@@ -11,6 +11,7 @@ Escreve:
 """
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 
@@ -72,8 +73,10 @@ def main() -> None:
 
     SPRITE.parent.mkdir(parents=True, exist_ok=True)
     INDICE.parent.mkdir(parents=True, exist_ok=True)
-    SPRITE.write_text('<svg xmlns="http://www.w3.org/2000/svg">\n' + "\n".join(simbolos) + "\n</svg>\n", encoding="utf-8")
-    linhas = ["// GERADO por design/arte/gerar.py. Não edite à mão.", "/** Nome do símbolo em /arte/pecas.svg → [largura, altura] da moldura. */", "export const PECAS = {"]
+    sprite = '<svg xmlns="http://www.w3.org/2000/svg">\n' + "\n".join(simbolos) + "\n</svg>\n"
+    SPRITE.write_text(sprite, encoding="utf-8")
+    versao = hashlib.sha256(sprite.encode()).hexdigest()[:10]
+    linhas = ["// GERADO por design/arte/gerar.py. Não edite à mão.", "/** A versão é o hash do conteúdo: o navegador guarda o sprite por um ano (next.config.ts) e só baixa outro quando a arte muda. */", f'export const SPRITE = "/arte/pecas.svg?v={versao}";', "/** Nome do símbolo em /arte/pecas.svg → [largura, altura] da moldura. */", "export const PECAS = {"]
     linhas += [f"  /** {d} */\n  {n}: [{fmt(w)}, {fmt(h)}]," for n, w, h, d in indice]
     linhas += ["} as const;", "export type NomePeca = keyof typeof PECAS;", ""]
     INDICE.write_text("\n".join(linhas), encoding="utf-8")

@@ -28,7 +28,8 @@ export const SAME_ORIGIN = RAW_API_URL.trim() === "";
 export const API_URL = SAME_ORIGIN ? "/api" : RAW_API_URL.trim().replace(/\/+$/, "");
 
 export class ApiError extends Error {
-  constructor(public status: number, message: string, public body?: unknown) {
+  /** `esperar`: segundos do Retry-After, quando o servidor manda (429). */
+  constructor(public status: number, message: string, public body?: unknown, public esperar?: number) {
     super(message);
     this.name = "ApiError";
   }
@@ -97,7 +98,7 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
       const err = (body as { error?: string })?.error;
       if (err) message = err;
     } catch { /* resposta sem corpo JSON */ }
-    throw new ApiError(res.status, message, body);
+    throw new ApiError(res.status, message, body, Number(res.headers.get("retry-after")) || undefined);
   }
 
   if (res.status === 204) return undefined as T;
