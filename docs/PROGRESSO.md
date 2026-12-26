@@ -434,7 +434,7 @@ Partiu de medição no app rodando, não de lista pronta. Detalhes em `docs/SEGU
 estrangeira `Enrollment_courseId_fkey` é `RESTRICT`. Corrigir apagaria dados de alunos de cursos que
 já estão na lixeira há mais de 7 dias; precisa de decisão.
 
-- Testes: **45 unitários + 87 de integração + 26 E2E**.
+- Testes: **45 unitários + 88 de integração + 26 E2E**.
 
 ## Pendências / próximos passos sugeridos
 - **Frontend será substituído** — o backend e o contrato (`/docs`) estão prontos para servir a

@@ -58,11 +58,17 @@ describe("trava de login por conta", () => {
     expect(r.filter((x) => x.statusCode === 401)).toHaveLength(MAX);
   });
 
-  it("solta quando a janela passa, com login certo ou ao redefinir a senha", async () => {
+  it("entrar com a senha certa zera a contagem", async () => {
     const u = await createUser(app, { password: SENHA });
     const aqui = ip();
     await errar(u.email, MAX - 1, aqui);
-    expect((await tentar(u.email, SENHA, aqui)).statusCode).toBe(200); // zera
+    expect((await tentar(u.email, SENHA, aqui)).statusCode).toBe(200);
+    expect(await errar(u.email, 2, aqui)).toEqual([401, 401]); // zerou: sem isso, a 2ª seria 429
+  });
+
+  it("redefinir a senha solta na hora, e a janela de 15 min também", async () => {
+    const u = await createUser(app, { password: SENHA });
+    const aqui = ip();
     expect(await errar(u.email, MAX, aqui)).toEqual(Array(MAX).fill(401));
     expect((await tentar(u.email, SENHA, aqui)).statusCode).toBe(429);
 
