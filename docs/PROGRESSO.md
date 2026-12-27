@@ -402,6 +402,40 @@ o mesmo MITM pode afetar o `npm ci` — em rede sem interceptação os Dockerfil
   também com a stack Docker real: login pelo alias, cookie em `/api/auth`, sessão sobrevivendo
   ao F5 e `/admin/config` devolvendo HTML do Next enquanto `/api/admin/config` devolve JSON.
 
+## v14: camadas de segurança e de otimização — feito
+Partiu de medição no app rodando, não de lista pronta. Detalhes em `docs/SEGURANCA.md`.
+
+**Segurança**
+- Trava de login por conta (§3.2), que não depende do IP.
+- Papel de admin conferido no banco em cada rota de administração (§2.2).
+- CSP e cabeçalhos no próprio site (§6.1).
+- `Origin` conferido nas rotas que usam o cookie (§2.3); teto curto em `POST /me/password`.
+- `TRUST_PROXY` aceita o número de proxies, para o IP não poder ser forjado (§3.1).
+
+**Otimização** (medido em ambiente local)
+
+| O quê | Antes | Depois |
+| --- | --- | --- |
+| Preflights ao recarregar a visão geral (site e API em origens diferentes) | 10 | 0 ou 1 |
+| `GET /courses/:slug`, p50 | 11,2 ms, 1 consulta | 3,3 ms, nenhuma |
+| Relatório de curso com 626 alunos | 462 a 557 ms sempre | 287 ms na 1ª vez, ~10 ms por 1 min |
+| Sprite de arte a cada página | uma revalidação (304) | nenhuma ida ao servidor |
+
+- `Access-Control-Max-Age` de 2 h; matriz e relatório em `TtlCache`, que agora junta pedidos
+  simultâneos num cálculo só; sprite com hash do conteúdo na URL.
+- O papel conferido no banco custa uma consulta a mais em cada rota de administração.
+
+**Corrigido no caminho**
+- O link de redefinir senha levava a uma página inexistente (`/reset/<token>`).
+- "Encerrar as outras sessões" e "Alterar senha" derrubavam também a sessão de quem pediu.
+- Redefinir a senha não encerrava as sessões abertas.
+
+- O expurgo da lixeira falhava em curso **com alunos** (o banco recusa) e parava ali, deixando para
+  trás os outros vencidos. Decisão do dono do projeto: curso com alunos **fica protegido**. Não é
+  apagado nem na mão (`409`) nem pelo prazo, e a tela mostra "Guardado" em vez da contagem de dias.
+
+- Testes: **45 unitários + 89 de integração + 27 E2E**.
+
 ## Pendências / próximos passos sugeridos
 - **Frontend será substituído** — o backend e o contrato (`/docs`) estão prontos para servir a
   nova interface sem alteração.

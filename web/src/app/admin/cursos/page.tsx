@@ -1,7 +1,7 @@
 "use client";
 
 // Cursos (RF-13/28): uma matriz por cartão, importação com prévia, exportação do JSON, edição
-// do cabeçalho e a LIXEIRA, com exclusão em duas etapas e uma semana de arrependimento.
+// do cabeçalho e a LIXEIRA, com exclusão em duas etapas. Curso com alunos fica guardado e não é apagado.
 import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -12,6 +12,7 @@ import { JanelaImportarMatriz } from "@/components/admin/importar-matriz";
 import { Cena } from "@/components/arte/cena";
 import { Bloco, Botao, BotaoIcone, Campo, Carregando, Codigo, Entrada, Etiqueta, Falha, Janela, JanelaFechar, JanelaPainel, JanelaPerigo, Menu, MenuFio, MenuGatilho, MenuItem, MenuPainel, Vazio } from "@/components/kit";
 import { shortCourse } from "@/components/layout/topo";
+import { ApiError } from "@/lib/api/client";
 import { admin, courses } from "@/lib/api/endpoints";
 import { downloadJSON } from "@/lib/csv";
 import { fmtDate, num } from "@/lib/utils";
@@ -40,7 +41,7 @@ function Cursos() {
 
   const jogarFora = useMutation({ mutationFn: (c: string) => courses.trash(alvo!.slug, c), onSuccess: () => { fechar(); atualizar(); toast.success("Curso movido para a lixeira."); }, onError: () => setErro("O curso não foi movido. Confira o que você digitou.") });
   const restaurar = useMutation({ mutationFn: (id: string) => courses.restore(id), onSuccess: () => { atualizar(); toast.success("Curso restaurado."); }, onError: () => toast.error("O curso não foi restaurado.") });
-  const apagar = useMutation({ mutationFn: (c: string) => courses.purge(alvo!.id!, c), onSuccess: () => { fechar(); atualizar(); toast.success("Curso apagado de vez."); }, onError: () => setErro("O curso não foi apagado. Confira o que você digitou.") });
+  const apagar = useMutation({ mutationFn: (c: string) => courses.purge(alvo!.id!, c), onSuccess: () => { fechar(); atualizar(); toast.success("Curso apagado de vez."); }, onError: (e) => { atualizar(); setErro(e instanceof ApiError && e.status === 409 ? "Este curso tem alunos e não pode ser apagado. Ele fica guardado na lixeira." : "O curso não foi apagado. Confira o que você digitou."); } });
   const salvar = useMutation({
     mutationFn: () => courses.patch(edita!.slug, { name: edita!.name.trim(), totalHours: Number(edita!.horas) }),
     onSuccess: () => { setEdita(null); atualizar(); toast.success("Curso atualizado."); }, onError: () => toast.error("O curso não foi salvo. O nome precisa de 3 letras ou mais."),
@@ -92,15 +93,16 @@ function Cursos() {
         </>
       )}
 
-      <Bloco id="lixeira" className="mt-6" titulo="Lixeira" descricao={`O que está aqui some de vez depois de ${dias} dias. Até lá, os dados dos alunos ficam guardados e dá para restaurar.`} corpo="p-0">
+      <Bloco id="lixeira" className="mt-6" titulo="Lixeira" descricao={`Curso sem alunos some de vez depois de ${dias} dias. Curso com alunos fica guardado aqui, com tudo, até você restaurar.`} corpo="p-0">
         {fora.length === 0 ? <p className="px-5 pb-5 text-tinta2">Vazia.</p> : (
           <ul className="divide-y divide-linha2 border-t border-linha2">
             {fora.map((c) => (
               <li key={c.id} className="flex flex-wrap items-center gap-3 px-5 py-3">
                 <span className="min-w-56 flex-1 leading-tight">{c.name}<span className="block text-sm text-tinta2">excluído em {fmtDate.format(new Date(c.deletedAt))}</span></span>
-                <Etiqueta tom={c.daysLeft <= 1 ? "perigo" : "aviso"} icone="ampulheta">{c.expired ? "prazo vencido" : c.daysLeft === 1 ? "último dia" : `${c.daysLeft} dias`}</Etiqueta>
+                {c.protected ? <Etiqueta tom="ok" icone="cadeado">Guardado: {num(c.enrollments)} {c.enrollments === 1 ? "aluno" : "alunos"}</Etiqueta>
+                  : <Etiqueta tom={(c.daysLeft ?? 0) <= 1 ? "perigo" : "aviso"} icone="ampulheta">{c.expired ? "prazo vencido" : c.daysLeft === 1 ? "último dia" : `${c.daysLeft} dias`}</Etiqueta>}
                 <Botao variante="linha" tamanho="p" icone="desfazer" disabled={restaurar.isPending} onClick={() => restaurar.mutate(c.id)}>Restaurar</Botao>
-                <Botao variante="liso" tamanho="p" className="text-perigo-texto" onClick={() => { setErro(""); setAlvo({ slug: c.slug, name: c.name, id: c.id, modo: "apagar" }); }}>Apagar de vez</Botao>
+                {!c.protected && <Botao variante="liso" tamanho="p" className="text-perigo-texto" onClick={() => { setErro(""); setAlvo({ slug: c.slug, name: c.name, id: c.id, modo: "apagar" }); }}>Apagar de vez</Botao>}
               </li>
             ))}
           </ul>
@@ -123,9 +125,9 @@ function Cursos() {
 
       <JanelaPerigo aberta={!!alvo} palavra={alvo?.slug ?? ""} titulo={alvo?.modo === "apagar" ? `Apagar ${shortCourse(alvo.name)} de vez` : `Excluir ${shortCourse(alvo?.name ?? "")}`} confirmar={alvo?.modo === "apagar" ? "Apagar de vez" : "Mover para a lixeira"}
         enviando={jogarFora.isPending || apagar.isPending} erro={erro} onFechar={fechar} onConfirmar={(d) => (alvo?.modo === "apagar" ? apagar.mutate(d) : jogarFora.mutate(d))}>
-        {alvo?.modo === "apagar" ? <p>O curso, a matriz e todo o progresso dos alunos dele somem agora. Não dá para desfazer.</p> : (
+        {alvo?.modo === "apagar" ? <p>O curso e a matriz somem agora. Nenhum aluno está matriculado nele. Não dá para desfazer.</p> : (
           <>
-            <p>O curso sai do catálogo e deixa de aceitar matrículas. Nada é apagado por {dias} dias, e nesse prazo dá para restaurar.</p>
+            <p>O curso sai do catálogo e deixa de aceitar matrículas. {!impacto ? "Dá para restaurar pela lixeira." : impacto.enrollments > 0 ? "Como ele tem alunos, nada é apagado: fica guardado na lixeira até você restaurar." : `Sem alunos, ele some de vez depois de ${dias} dias. Até lá, dá para restaurar.`}</p>
             {impacto && <p className="mt-3 text-tinta">Isso atinge <b>{num(impacto.enrollments)}</b> {impacto.enrollments === 1 ? "matrícula" : "matrículas"}, <b>{num(impacto.subjects)}</b> disciplinas e <b>{num(impacto.statuses)}</b> marcações de progresso.</p>}
           </>
         )}

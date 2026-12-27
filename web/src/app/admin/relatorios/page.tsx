@@ -76,6 +76,7 @@ function Retrato({ r }: { r: Completo }) {
         <Numero valor={num(r.subjects.reduce((s, x) => s + x.enrolled, 0))} rotulo="Cursando agora" nota="somando todas as disciplinas" />
         <Numero valor={num(r.subjects.reduce((s, x) => s + x.apt, 0))} rotulo="Aptos sem cursar" nota="soma, disciplina a disciplina, de quem já pode cursá-la" />
       </Mostradores>
+      <p className="mt-3 text-tinta2">Calculado às {new Date(r.generatedAt).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}. O servidor refaz a conta no máximo uma vez por minuto.</p>
 
       <div className="mt-6 grid gap-6 xl:grid-cols-[1.5fr_1fr]">
         <Bloco titulo="Distribuição da integralização" descricao="Quantos alunos em cada faixa de curso concluído.">

@@ -8,4 +8,5 @@ export class AppError extends Error {
 }
 
 export const notFound = (msg: string) => new AppError(404, msg);
+export const conflict = (msg: string) => new AppError(409, msg);
 export const badRequest = (msg: string) => new AppError(400, msg);

@@ -27,7 +27,7 @@ Leia primeiro `ESPECIFICACAO.md`; para entender o domínio a fundo, `docs/DOMINI
 | **Agenda** de provas/entregas e anotações por disciplina | **Monitor ao vivo** (minuto a minuto) e **calendário acadêmico** com linha do tempo |
 | Cronograma semanal com códigos SIGAA, que **se preenche sozinho** a partir das disciplinas em curso | **Auditoria** com busca, datas e exportação |
 | **Conquistas** em medalhas, derivadas do progresso | **Configurações em tempo real**: cadastro aberto/fechado, domínios aceitos, faixa de aviso |
-| Paleta de comandos (**Ctrl/⌘+K**), filtros e **exportação CSV** das tabelas | **Lixeira de cursos**: exclusão em duas etapas com 7 dias para desfazer |
+| Paleta de comandos (**Ctrl/⌘+K**), filtros e **exportação CSV** das tabelas | **Lixeira de cursos**: exclusão em duas etapas; curso com alunos nunca é apagado |
 | **Aparência à escolha**: cor de destaque (5 opções) e barra lateral clara, escura ou colorida | O admin também pode **acompanhar o próprio curso** com a mesma conta |
 
 Segurança: sessão com refresh rotativo (detecção de reuso), autorização por posse, auditoria e
@@ -188,7 +188,7 @@ Módulos implementados (handlers antes em TODO):
 
 - **auth** (RF-02/03/04): convite→senha (argon2), login, refresh rotativo com detecção de reuso, logout, reset.
 - **users** (RF-01): CRUD admin, criação sem senha + link de convite, reemissão.
-- **courses** (RF-13/28): leitura da matriz, `POST /import` idempotente e **lixeira** (exclusão em duas etapas com confirmação do slug, restauração e expurgo automático em 7 dias).
+- **courses** (RF-13/28): leitura da matriz, `POST /import` idempotente e **lixeira** (exclusão em duas etapas com confirmação do slug, restauração e expurgo automático em 7 dias, só de curso sem alunos).
 - **progress** (RF-05/06/07): somas por composição com teto em 100% + excedente, status oficial×simulado, marcos, recomendações por destravamento.
 - **extras** (RF-08/09): CRUD de optativas fora da matriz, NL, AC e registros.
 - **schedules** (RF-10/11/12/29): cenários, disciplinas com validação SIGAA no servidor, pintura de células e **preenchimento automático** a partir das disciplinas cursando/simuladas (o aluno informa só o código de horário).

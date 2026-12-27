@@ -5,8 +5,9 @@ import argon2 from "argon2";
 import { exportUser, importUser } from "../../lib/backup.js";
 import { stripUndefined } from "../../lib/strip.js";
 import { resolvePeriod } from "../../domain/period.js";
-import { REFRESH_COOKIE } from "../../plugins/auth.js";
-import { hashToken } from "../../lib/crypto.js";
+import { REFRESH_COOKIE, refreshCookieOptions } from "../../plugins/auth.js";
+import { replaceAllSessions } from "../../lib/session.js";
+import { env } from "../../env.js";
 import { audit } from "../../lib/audit.js";
 import { publicUserSelect, toPublicUser } from "../../lib/userView.js";
 import { encryptField } from "../../lib/fieldCrypto.js";
@@ -27,22 +28,22 @@ export async function accountRoutes(app: FastifyInstance) {
   });
 
   // Troca de senha autenticada (exige a senha atual; revoga as outras sessões por segurança).
-  app.post("/password", { preHandler: app.requireAuth }, async (req, reply) => {
+  // Aceita segredo, então tem o mesmo teto curto do login: com um access token roubado em mãos,
+  // o limite geral daria 120 palpites de senha por minuto.
+  app.post("/password", {
+    preHandler: app.requireAuth,
+    config: { rateLimit: { max: env.AUTH_RATE_LIMIT_MAX, timeWindow: "1 minute" } },
+  }, async (req, reply) => {
     const { current, next } = z.object({
       current: z.string(), next: z.string().min(10),
     }).parse(req.body);
     const user = await app.prisma.user.findUnique({ where: { id: req.user.sub } });
     if (!user?.passwordHash || !(await argon2.verify(user.passwordHash, current)))
       return reply.code(401).send({ error: "senha atual incorreta" });
-    await app.prisma.$transaction([
-      app.prisma.user.update({
-        where: { id: user.id }, data: { passwordHash: await argon2.hash(next) },
-      }),
-      // revoga todos os refresh ativos: sessões antigas precisam logar de novo
-      app.prisma.refreshToken.updateMany({
-        where: { userId: user.id, revokedAt: null }, data: { revokedAt: new Date() },
-      }),
-    ]);
+    await app.prisma.user.update({ where: { id: user.id }, data: { passwordHash: await argon2.hash(next) } });
+    const { plain } = await replaceAllSessions(app.prisma, user.id);
+    reply.setCookie(REFRESH_COOKIE, plain, refreshCookieOptions(req));
+    await audit(app.prisma, { userId: user.id, action: "auth.password_set", ip: req.ip });
     return reply.code(204).send();
   });
 
@@ -94,21 +95,15 @@ export async function accountRoutes(app: FastifyInstance) {
   });
 
   // Encerra TODAS as outras sessões (mantém a atual viva). Útil após suspeita de vazamento.
-  app.post("/sessions/revoke-others", { preHandler: app.requireAuth }, async (req) => {
-    const current = req.cookies[REFRESH_COOKIE];
-    const currentRow = current
-      ? await app.prisma.refreshToken.findUnique({ where: { tokenHash: hashToken(current) } })
-      : null;
-    const res = await app.prisma.refreshToken.updateMany({
-      where: {
-        userId: req.user.sub, revokedAt: null,
-        ...(currentRow ? { id: { not: currentRow.id } } : {}),
-      },
-      data: { revokedAt: new Date() },
-    });
+  // O cookie de refresh tem path=/auth e NÃO chega aqui, então não dá para saber qual é a sessão
+  // atual e poupá-la: troca-se todas por uma nova, entregue a quem pediu.
+  app.post("/sessions/revoke-others", { preHandler: app.requireAuth }, async (req, reply) => {
+    const { plain, revoked: total } = await replaceAllSessions(app.prisma, req.user.sub);
+    reply.setCookie(REFRESH_COOKIE, plain, refreshCookieOptions(req));
+    const revoked = Math.max(0, total - 1); // a de quem pediu também foi trocada, mas continua
     await audit(app.prisma, {
-      userId: req.user.sub, action: "auth.revoke_others", meta: { revoked: res.count }, ip: req.ip,
+      userId: req.user.sub, action: "auth.revoke_others", meta: { revoked }, ip: req.ip,
     });
-    return { revoked: res.count };
+    return { revoked };
   });
 }

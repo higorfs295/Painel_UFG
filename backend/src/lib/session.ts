@@ -17,6 +17,16 @@ export async function issueRefreshToken(prisma: PrismaClient, userId: string): P
   return plain;
 }
 
+/** Derruba TODAS as sessões da conta e abre uma nova, para o aparelho que fez o pedido. */
+export async function replaceAllSessions(prisma: PrismaClient, userId: string): Promise<{ plain: string; revoked: number }> {
+  const plain = generateToken();
+  const [res] = await prisma.$transaction([
+    prisma.refreshToken.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: new Date() } }),
+    prisma.refreshToken.create({ data: { userId, tokenHash: hashToken(plain), expiresAt: expiryDate() } }),
+  ]);
+  return { plain, revoked: res.count };
+}
+
 export type RotationResult =
   | { ok: true; userId: string; plain: string }
   | { ok: false; reason: "invalid" | "expired" | "reuse" };

@@ -15,6 +15,7 @@ const criadas = (e: AuditEntry) => ((e.meta ?? {}) as { created?: number }).crea
 const ROTULOS: Record<string, Rotulo> = {
   "auth.login": { texto: () => "entrou no sistema", icone: "entrar", tom: "co", grupo: "Acesso" },
   "auth.login_failed": { texto: () => "errou a senha", icone: "alerta", tom: "perigo", grupo: "Acesso" },
+  "auth.password_set": { texto: () => "definiu uma senha nova", icone: "chave", tom: "ok", grupo: "Acesso" },
   "auth.revoke_others": { texto: () => "encerrou as outras sessões", icone: "sair", tom: "neutro", grupo: "Acesso" },
   "user.role": { texto: (e) => `mudou o papel de ${alvo(e)}`, icone: "cracha", tom: "simulada", grupo: "Usuários" },
   "user.update": { texto: (e) => `editou o cadastro de ${alvo(e)}`, icone: "lapis", tom: "simulada", grupo: "Usuários" },

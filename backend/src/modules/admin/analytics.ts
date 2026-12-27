@@ -11,7 +11,8 @@
 //        prática comum de supressão de células pequenas — não é um número tirado de lei;
 //      · não usa notas, faltas, anotações, agenda nem cenários.
 import type { PrismaClient } from "@prisma/client";
-import { loadCourseGraph } from "../../domain/loadCourse.js";
+import { loadCourseGraph, type CourseGraph } from "../../domain/loadCourse.js";
+import { TtlCache } from "../../lib/cache.js";
 import { computeProgress, type StatusRecord } from "../../domain/progress.js";
 import { buildDeps, unlockCount, type Subject } from "../../domain/graph.js";
 import type { Extra } from "../../domain/sums.js";
@@ -123,6 +124,11 @@ const median = (xs: number[]) => {
 };
 const round1 = (x: number) => Math.round(x * 10) / 10;
 
+// O relatório soma a turma inteira a cada abertura (medido: ~0,5 s com 626 alunos). Fica guardado
+// por 1 minuto, e `generatedAt` diz de quando é. A chave leva o nº de alunos, que é contado SEMPRE:
+// se a turma cair abaixo de MIN_GROUP, o relatório some na hora, com ou sem cache.
+const reports = new TtlCache<NonNullable<Awaited<ReturnType<typeof buildReport>>>>(60_000, 50);
+
 export async function courseReport(prisma: PrismaClient, slug: string) {
   const course = await prisma.course.findFirst({
     where: { slug, deletedAt: null },
@@ -130,34 +136,45 @@ export async function courseReport(prisma: PrismaClient, slug: string) {
   });
   if (!course) return null;
 
-  const enrollments = await prisma.enrollment.findMany({
-    where: { courseId: course.id }, select: { id: true, startTerm: true },
-  });
+  const students = await prisma.enrollment.count({ where: { courseId: course.id } });
   const base = {
     course: { slug: course.slug, name: course.name, totalHours: course.totalHours },
-    students: enrollments.length,
+    students,
     minGroup: MIN_GROUP,
   };
-  if (enrollments.length < MIN_GROUP) return { ...base, suppressed: true as const };
+  if (students < MIN_GROUP) return { ...base, suppressed: true as const };
 
   const graph = await loadCourseGraph(prisma, course.id);
   if (!graph) return null;
-  const ids = enrollments.map((e) => e.id);
-  const [statusRows, extraRows] = await Promise.all([
+  const body = await reports.wrap(`${course.id}:${students}`, () => buildReport(prisma, graph));
+  // null = alguém saiu do curso entre a contagem e a leitura e a turma ficou pequena demais
+  return body ? { ...base, suppressed: false as const, ...body } : { ...base, suppressed: true as const };
+}
+
+async function buildReport(prisma: PrismaClient, graph: CourseGraph) {
+  const { courseId } = graph;
+  const [enrollments, seqs, statusRows, extraRows] = await Promise.all([
+    prisma.enrollment.findMany({ where: { courseId }, select: { id: true, startTerm: true } }),
+    prisma.subject.findMany({ where: { courseId }, select: { id: true, seq: true } }),
+    // filtra pela matrícula do curso (sem mandar centenas de ids) e traz só o id da disciplina
     prisma.subjectStatus.findMany({
-      where: { enrollmentId: { in: ids } },
-      select: { enrollmentId: true, state: true, subject: { select: { seq: true } } },
+      where: { enrollment: { courseId } },
+      select: { enrollmentId: true, state: true, subjectId: true },
     }),
     prisma.extraComponent.findMany({
-      where: { enrollmentId: { in: ids } },
+      where: { enrollment: { courseId } },
       select: { enrollmentId: true, hours: true, category: true, status: true },
     }),
   ]);
+  if (enrollments.length < MIN_GROUP) return null;
+  const seqById = new Map(seqs.map((s) => [s.id, s.seq]));
 
   const statusesBy = new Map<string, StatusRecord[]>();
   for (const r of statusRows) {
     const list = statusesBy.get(r.enrollmentId) ?? [];
-    list.push({ seq: r.subject.seq, state: r.state });
+    const seq = seqById.get(r.subjectId);
+    if (seq === undefined) continue;
+    list.push({ seq, state: r.state });
     statusesBy.set(r.enrollmentId, list);
   }
   const extrasBy = new Map<string, Extra[]>();
@@ -221,8 +238,7 @@ export async function courseReport(prisma: PrismaClient, slug: string) {
   }
 
   return {
-    ...base,
-    suppressed: false as const,
+    generatedAt: new Date().toISOString(),
     progress: {
       avgPct: round1(pcts.reduce((a, b) => a + b, 0) / n),
       medianPct: round1(median(pcts)),

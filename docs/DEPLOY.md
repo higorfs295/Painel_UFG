@@ -116,7 +116,7 @@ crie um monitor gratuito no **UptimeRobot**/**cron-job.org** apontando para
    (a Vercel detecta o Next.js sozinha).
 2. Em *Environment Variables*, defina **`NEXT_PUBLIC_API_URL`** = URL da API no Render
    (ex.: `https://painel-api.onrender.com`) — para Production e Preview.
-3. Deploy. O `web/vercel.json` declara o framework Next e os cabeçalhos de segurança básicos.
+3. Deploy. O `web/vercel.json` só declara o framework; os cabeçalhos de segurança, CSP incluída, saem do `web/next.config.ts`. A CSP libera a API de `NEXT_PUBLIC_API_URL` **no build**: se a URL mudar, publique de novo.
 
 > `NEXT_PUBLIC_API_URL` é **embutida no build** (não é lida em runtime): mudou a URL da API → redeploy
 > do frontend. Os previews da Vercel têm URLs próprias — inclua-as no `CORS_ORIGIN` da API se
@@ -296,7 +296,8 @@ O wrapper `npx.cmd` sob git-bash descarta prefixos `VAR=x`. Use
 | `APP_URL` | `http://localhost:5173` | `http://localhost:8081` | URL da **Vercel** |
 | `CORS_ORIGIN` | `http://localhost:5173` | = APP_URL | URL da Vercel (lista ok) |
 | `COOKIE_SAMESITE` | `lax` | `lax` | **`none`** |
-| `TRUST_PROXY` | `true` | `true` | `true` |
+| `TRUST_PROXY` | `true` | `true` | `true`; melhor o **nº de proxies** (`docs/SEGURANCA.md` §3.1) |
+| `LOGIN_MAX_FAILURES` | 5 | 5 | 5 |
 | `ALLOW_REGISTRATION` | `true` | à sua escolha | à sua escolha |
 | `SMTP_*` | opcional | opcional | recomendado (§6) |
 | `JWT_SECRET` | ≥32 chars | `.env` | gerado pelo blueprint |

@@ -1,4 +1,6 @@
 // GERADO por design/arte/gerar.py. Não edite à mão.
+/** A versão é o hash do conteúdo: o navegador guarda o sprite por um ano (next.config.ts) e só baixa outro quando a arte muda. */
+export const SPRITE = "/arte/pecas.svg?v=35296ce3ea";
 /** Nome do símbolo em /arte/pecas.svg → [largura, altura] da moldura. */
 export const PECAS = {
   /** Disciplinas: uma estante de livros. */

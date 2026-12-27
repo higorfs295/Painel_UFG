@@ -175,7 +175,7 @@ model Enrollment {                                 // 1 usuário pode ter N curs
   id          String  @id @default(cuid())
   user        User    @relation(fields: [userId], references: [id], onDelete: Cascade)
   userId      String
-  course      Course  @relation(fields: [courseId], references: [id])
+  course      Course  @relation(fields: [courseId], references: [id], onDelete: Restrict) // curso com aluno não se apaga (RF-28)
   courseId    String
   startTerm   String?
   currentTerm String?

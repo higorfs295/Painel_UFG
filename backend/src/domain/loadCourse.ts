@@ -21,7 +21,20 @@ const cache = new TtlCache<CourseGraph>(5 * 60 * 1000, 50);
 
 export function invalidateCourseGraph(courseId?: string) {
   cache.invalidate(courseId);
+  details.invalidate(); // guardado por slug; são poucos cursos, cai tudo
 }
+
+// A matriz completa de GET /courses/:slug: ~10 telas pedem a mesma, igual para todo mundo.
+const loadDetail = (prisma: PrismaClient, slug: string) => prisma.course.findUnique({
+  where: { slug },
+  include: {
+    requirements: true, milestones: true,
+    subjects: { include: { requires: true }, orderBy: { seq: "asc" } },
+  },
+});
+const details = new TtlCache<NonNullable<Awaited<ReturnType<typeof loadDetail>>>>(5 * 60 * 1000, 50);
+export const loadCourseDetail = (prisma: PrismaClient, slug: string) =>
+  details.wrap(slug, () => loadDetail(prisma, slug));
 
 /** Estatísticas do cache do grafo — expostas em /admin/metrics. */
 export const courseGraphCacheStats = () => cache.stats;

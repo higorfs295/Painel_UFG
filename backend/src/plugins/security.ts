@@ -13,6 +13,10 @@ export const securityPlugin = fp(async (app) => {
     credentials: true,
     // sem isto o navegador esconde o Retry-After do 429, e o frontend não sabe quanto esperar
     exposedHeaders: ["retry-after"],
+    // Com o site e a API em origens diferentes, todo GET com Authorization é precedido de um
+    // OPTIONS. Sem max-age o navegador só guarda a resposta por 5 s e repete a ida a cada página.
+    // 2 h é o teto do Chromium; os outros navegadores cortam no limite deles.
+    maxAge: 7200,
   });
 
   // Store do rate limit: em memória por padrão; com REDIS_URL, usa Redis (compartilhado entre

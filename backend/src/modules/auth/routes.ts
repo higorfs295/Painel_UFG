@@ -11,6 +11,7 @@ import { emailDomainAllowed, getSettings } from "../../lib/settings.js";
 import { REFRESH_COOKIE, refreshCookieOptions, refreshCookiePath, type AccessClaims } from "../../plugins/auth.js";
 import { toPublicUser } from "../../lib/userView.js";
 import { audit } from "../../lib/audit.js";
+import { loginWait, oneAtATime } from "../../lib/loginGuard.js";
 
 export async function authRoutes(app: FastifyInstance) {
   const signAccess = (u: { id: string; role: "ADMIN" | "USER" }) =>
@@ -29,13 +30,19 @@ export async function authRoutes(app: FastifyInstance) {
     const invite = await consumeInvite(app.prisma, token);
     if (!invite) return reply.code(400).send({ error: "convite inválido ou expirado" });
 
-    await app.prisma.$transaction([
+    const now = new Date();
+    const [user] = await app.prisma.$transaction([
       app.prisma.user.update({
         where: { id: invite.userId },
         data: { passwordHash: await argon2.hash(password) },
+        select: { id: true },
       }),
-      app.prisma.inviteToken.update({ where: { id: invite.id }, data: { usedAt: new Date() } }),
+      // senha nova vale para tudo: os outros links pendentes e as sessões abertas morrem junto.
+      // Quem redefine porque a conta foi invadida precisa tirar o invasor de lá.
+      app.prisma.inviteToken.updateMany({ where: { userId: invite.userId, usedAt: null }, data: { usedAt: now } }),
+      app.prisma.refreshToken.updateMany({ where: { userId: invite.userId, revokedAt: null }, data: { revokedAt: now } }),
     ]);
+    await audit(app.prisma, { userId: user.id, action: "auth.password_set", ip: req.ip });
     return reply.code(204).send();
   });
 
@@ -74,37 +81,44 @@ export async function authRoutes(app: FastifyInstance) {
   // RF-03: login -> access JWT (curto) + refresh opaco em cookie httpOnly.
   app.post("/login", strict, async (req, reply) => {
     const { email, password } = z.object({
-      email: z.string().email(), password: z.string(),
+      email: z.string().email().max(254), password: z.string().max(1024),
     }).parse(req.body);
 
-    const user = await app.prisma.user.findUnique({ where: { email } });
-    // resposta uniforme: não revela se o e-mail existe nem se a senha ainda não foi definida.
-    // Quando não há usuário/senha, gastamos ~o mesmo tempo de um verify (argon2.hash) para não
-    // vazar a existência da conta por timing (enumeração).
-    if (!user || !user.passwordHash) {
-      await argon2.hash(password);
-      // auditoria sem vazar existência: guarda só o e-mail tentado (nunca a senha)
-      await audit(app.prisma, { action: "auth.login_failed", meta: { email }, ip: req.ip });
-      return reply.code(401).send({ error: "credenciais inválidas" });
-    }
-    if (!(await argon2.verify(user.passwordHash, password))) {
-      await audit(app.prisma, {
-        userId: user.id, action: "auth.login_failed", meta: { email }, ip: req.ip,
-      });
-      return reply.code(401).send({ error: "credenciais inválidas" });
-    }
-    await audit(app.prisma, { userId: user.id, action: "auth.login", ip: req.ip });
+    return oneAtATime(email, async () => {
+      const user = await app.prisma.user.findUnique({ where: { email } });
+      // trava por conta, antes de gastar argon2 com a tentativa
+      const wait = await loginWait(app.prisma, { email, userId: user?.id, ip: req.ip });
+      if (wait > 0)
+        return reply.code(429).header("retry-after", wait)
+          .send({ error: "muitas senhas erradas nesta conta; espere ou redefina a senha" });
+      // resposta uniforme: não revela se o e-mail existe nem se a senha ainda não foi definida.
+      // Quando não há usuário/senha, gastamos ~o mesmo tempo de um verify (argon2.hash) para não
+      // vazar a existência da conta por timing (enumeração).
+      if (!user || !user.passwordHash) {
+        await argon2.hash(password);
+        // auditoria sem vazar existência: guarda só o e-mail tentado (nunca a senha)
+        await audit(app.prisma, { action: "auth.login_failed", meta: { email }, ip: req.ip });
+        return reply.code(401).send({ error: "credenciais inválidas" });
+      }
+      if (!(await argon2.verify(user.passwordHash, password))) {
+        await audit(app.prisma, {
+          userId: user.id, action: "auth.login_failed", meta: { email }, ip: req.ip,
+        });
+        return reply.code(401).send({ error: "credenciais inválidas" });
+      }
+      await audit(app.prisma, { userId: user.id, action: "auth.login", ip: req.ip });
 
-    const refresh = await issueRefreshToken(app.prisma, user.id);
-    reply.setCookie(REFRESH_COOKIE, refresh, refreshCookieOptions(req));
-    return reply.send({
-      accessToken: signAccess(user),
-      user: toPublicUser(user),
+      const refresh = await issueRefreshToken(app.prisma, user.id);
+      reply.setCookie(REFRESH_COOKIE, refresh, refreshCookieOptions(req));
+      return reply.send({
+        accessToken: signAccess(user),
+        user: toPublicUser(user),
+      });
     });
   });
 
   // RF-03: rotação de refresh. Reuso detectado revoga a família e força novo login.
-  app.post("/refresh", async (req, reply) => {
+  app.post("/refresh", { preHandler: app.requireKnownOrigin }, async (req, reply) => {
     const current = req.cookies[REFRESH_COOKIE];
     const result = await rotateRefreshToken(app.prisma, current);
     if (!result.ok) {
@@ -118,7 +132,7 @@ export async function authRoutes(app: FastifyInstance) {
   });
 
   // Logout: revoga o refresh atual e limpa o cookie.
-  app.post("/logout", async (req, reply) => {
+  app.post("/logout", { preHandler: app.requireKnownOrigin }, async (req, reply) => {
     await revokeRefreshToken(app.prisma, req.cookies[REFRESH_COOKIE]);
     reply.clearCookie(REFRESH_COOKIE, { path: refreshCookiePath(req) });
     return reply.code(204).send();

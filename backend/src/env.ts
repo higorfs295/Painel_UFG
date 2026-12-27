@@ -17,6 +17,9 @@ const schema = z.object({
   // Configurável porque a suíte E2E, rodando de um único IP, estoura 10/min sozinha; em
   // produção o padrão vale e não deve ser afrouxado.
   AUTH_RATE_LIMIT_MAX: z.coerce.number().default(10),
+  // Trava de login por conta: senhas erradas do mesmo e-mail, vindas do mesmo IP, em 15 min.
+  // Somando todos os IPs o teto é 4x isso (lib/loginGuard).
+  LOGIN_MAX_FAILURES: z.coerce.number().int().min(1).max(50).default(5),
   REDIS_URL: z.string().url().optional(), // se definido, store distribuído do rate limit (réplicas)
 
   // Cadastro público (RF-17). "false" desliga o POST /auth/register (instâncias fechadas).
@@ -27,7 +30,10 @@ const schema = z.object({
   COOKIE_SAMESITE: z.enum(["lax", "strict", "none"]).default("lax"),
 
   // Atrás de proxy/CDN (Render, Caddy, nginx): mantém req.ip real p/ rate limit e logs.
-  TRUST_PROXY: z.enum(["true", "false"]).default("true"),
+  // "true" confia no cabeçalho inteiro e usa o PRIMEIRO endereço do X-Forwarded-For, que o
+  // cliente pode forjar se o proxy só acrescentar o dele no fim. Um número diz quantos proxies
+  // há na frente e fecha isso (docs/SEGURANCA.md §3.1 mostra como descobrir o seu).
+  TRUST_PROXY: z.string().regex(/^(true|false|[1-9])$/, 'use "true", "false" ou o número de proxies (1 a 9)').default("true"),
 
   // Namespace duplo: além da raiz, a API responde também sob este prefixo (ex.: /api/auth).
   // Necessário quando frontend e API dividem a MESMA origem (docker-compose atrás do Caddy):
@@ -61,7 +67,8 @@ const schema = z.object({
 });
 export const env = schema.parse(process.env);
 export const isProd = env.NODE_ENV === "production";
-export const corsOrigins = env.CORS_ORIGIN.split(",").map(s => s.trim()).filter(Boolean);
+export const corsOrigins = env.CORS_ORIGIN.split(",").map(s => s.trim().replace(/\/+$/, "")).filter(Boolean);
+export const trustProxy = /^\d$/.test(env.TRUST_PROXY) ? Number(env.TRUST_PROXY) : env.TRUST_PROXY === "true";
 export const allowRegistration = env.ALLOW_REGISTRATION === "true";
 export const mailerConfigured = Boolean(env.SMTP_HOST);
 
