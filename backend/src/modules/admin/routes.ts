@@ -12,14 +12,14 @@ import { courseReport, overview } from "./analytics.js";
 
 export async function adminRoutes(app: FastifyInstance) {
   // Configurações da instância (somente leitura — vêm do ambiente) + estado do e-mail.
-  app.get("/config", { preHandler: app.requireAdmin }, async () => ({
+  app.get("/config", { preHandler: app.requireAdmin }, async (req) => ({
     // efetivo (banco por cima do ambiente) + o valor do ambiente, para a tela explicar a origem
     registration: {
       allowed: (await getSettings(app.prisma)).registrationOpen,
       envDefault: allowRegistration,
       source: (await storedKeys(app.prisma)).includes("registrationOpen") ? "settings" : "env",
     },
-    invite: { expiresHours: env.INVITE_EXPIRES_HOURS },
+    invite: { expiresHours: env.INVITE_EXPIRES_HOURS, resetMinutes: env.RESET_EXPIRES_MINUTES },
     appUrl: env.APP_URL,
     env: env.NODE_ENV,
     devTools: devToolsEnabled,
@@ -31,7 +31,16 @@ export async function adminRoutes(app: FastifyInstance) {
       user: env.SMTP_USER ?? null,
     },
     // estado das camadas de proteção/ferramentas (só o BOOLEANO — nunca a chave em si)
-    security: { fieldEncryption: fieldCryptoEnabled },
+    security: {
+      fieldEncryption: fieldCryptoEnabled,
+      // domínio exigido no cadastro sem SMTP: ninguém confere se o e-mail é da pessoa
+      unverifiedDomains: !mailerConfigured && (await getSettings(app.prisma)).registrationDomains.length > 0,
+      // como a API enxerga QUEM ESTÁ PEDINDO: se `ip` não for o seu, TRUST_PROXY está errado
+      network: {
+        trustProxy: env.TRUST_PROXY, ip: req.ip, peer: req.socket.remoteAddress ?? null,
+        forwardedFor: String(req.headers["x-forwarded-for"] ?? "") || null,
+      },
+    },
     tools: { devTools: devToolsEnabled, docs: docsEnabled },
   }));
 
@@ -137,7 +146,7 @@ export async function adminRoutes(app: FastifyInstance) {
 
   app.delete("/periods/:id", { preHandler: app.requireAdmin }, async (req, reply) => {
     const { id } = z.object({ id: z.string() }).parse(req.params);
-    await app.prisma.academicPeriod.delete({ where: { id } }).catch(() => null);
+    await app.prisma.academicPeriod.delete({ where: { id } }); // inexistente: 404 no tratador central
     await audit(app.prisma, {
       userId: req.user.sub, action: "period.delete", entity: "AcademicPeriod", entityId: id, ip: req.ip,
     });

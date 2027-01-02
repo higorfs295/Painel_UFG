@@ -73,7 +73,7 @@ describe("backup export/import (RF-16)", () => {
     const exp = await app.inject({ method: "GET", url: "/me/export", headers: authHeader(accessToken) });
     expect(exp.statusCode).toBe(200);
     const backup = exp.json();
-    expect(backup.version).toBe(1);
+    expect(backup.version).toBe(2);
     expect(backup.enrollments[0].subjects).toHaveLength(1);
     expect(backup.enrollments[0].extras).toHaveLength(1);
 

@@ -179,7 +179,7 @@ describe("troca de senha", () => {
       method: "POST", url: "/me/password", headers: authHeader(accessToken),
       payload: { current: "senha-antiga-123", next: "senha-nova-12345" },
     });
-    expect(ok.statusCode).toBe(204);
+    expect(ok.json()).toEqual({ revoked: 0 }); // no site, o refresh novo vai só no cookie
 
     // o refresh antigo foi revogado
     const refresh = await app.inject({ method: "POST", url: "/auth/refresh", headers: { cookie: refreshCookie } });

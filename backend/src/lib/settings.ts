@@ -8,7 +8,7 @@
 // CACHE_MS; na réplica que gravou, na hora (o PATCH invalida o cache local).
 import type { PrismaClient, Prisma } from "@prisma/client";
 import { z } from "zod";
-import { allowRegistration } from "../env.js";
+import { allowRegistration, mailerConfigured } from "../env.js";
 
 const CACHE_MS = 15_000;
 
@@ -98,6 +98,13 @@ export function emailDomainAllowed(email: string, domains: string[]): boolean {
   const domain = email.split("@").pop()?.toLowerCase() ?? "";
   return domains.some((d) => domain === d || domain.endsWith(`.${d}`));
 }
+
+/**
+ * O cadastro precisa provar que o e-mail é da pessoa? Só quando há lista de domínios: nela o e-mail
+ * É a credencial ("sou da UFG"). Exige SMTP; sem ele não há como mandar o link, o cadastro segue
+ * direto e a tela de Configurações avisa que o domínio não está sendo conferido.
+ */
+export const confirmsEmail = (s: InstanceSettings) => mailerConfigured && s.registrationDomains.length > 0;
 
 /** Só para testes: zera o cache entre casos. */
 export function resetSettingsCache() { cache = null; }

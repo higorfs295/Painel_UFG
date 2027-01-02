@@ -57,12 +57,15 @@ describe("login e sessão (RF-03)", () => {
     const r1 = await app.inject({ method: "POST", url: "/auth/refresh", headers: { cookie: refreshCookie } });
     expect(r1.statusCode).toBe(200);
 
-    // reusar o cookie ANTIGO (já rotacionado) => 401 com reason "reuse"
+    // passada a tolerância de REFRESH_GRACE_SECONDS, reusar o cookie ANTIGO => 401 "reuse"
+    await app.prisma.refreshToken.updateMany({
+      where: { userId: user.id, rotatedAt: { not: null } }, data: { rotatedAt: new Date(Date.now() - 61_000) },
+    });
     const reuse = await app.inject({ method: "POST", url: "/auth/refresh", headers: { cookie: refreshCookie } });
     expect(reuse.statusCode).toBe(401);
     expect(reuse.json()).toMatchObject({ reason: "reuse" });
 
-    // e o cookie NOVO também é invalidado (família revogada)
+    // e o cookie NOVO também é invalidado (sessão encerrada)
     const newCookie = `rt=${r1.cookies.find(c => c.name === "rt")!.value}`;
     const afterReuse = await app.inject({ method: "POST", url: "/auth/refresh", headers: { cookie: newCookie } });
     expect(afterReuse.statusCode).toBe(401);

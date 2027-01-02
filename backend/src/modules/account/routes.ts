@@ -1,13 +1,14 @@
 // RF-15/16 — conta do próprio usuário: perfil, tema e backup JSON. Tudo escopado a req.user.sub.
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
-import argon2 from "argon2";
 import { exportUser, importUser } from "../../lib/backup.js";
 import { stripUndefined } from "../../lib/strip.js";
 import { resolvePeriod } from "../../domain/period.js";
 import { REFRESH_COOKIE, refreshCookieOptions } from "../../plugins/auth.js";
-import { replaceAllSessions } from "../../lib/session.js";
-import { env } from "../../env.js";
+import { strictByAccount } from "../../plugins/security.js";
+import { listSessions, replaceAllSessions, revokeSessions } from "../../lib/session.js";
+import { hashPassword, newPassword, typedPassword, verifyPassword } from "../../lib/password.js";
+import { deleteAccount } from "../../lib/accounts.js";
 import { audit } from "../../lib/audit.js";
 import { publicUserSelect, toPublicUser } from "../../lib/userView.js";
 import { encryptField } from "../../lib/fieldCrypto.js";
@@ -15,6 +16,21 @@ import { notFound } from "../../lib/errors.js";
 import { accentSchema, sidebarSchema, themeSchema } from "../../lib/prefs.js";
 
 export async function accountRoutes(app: FastifyInstance) {
+  /** Derruba todas as sessões e entrega um refresh novo a este aparelho, pelo caminho dele:
+   *  cookie no site, corpo no aplicativo (ver modules/auth). */
+  async function renewOnlyThisSession(req: FastifyRequest, reply: FastifyReply) {
+    const s = await replaceAllSessions(app.prisma, req.user.sub, req.user.sid);
+    if (s.client === "MOBILE") return { revoked: s.revoked, tokens: { refreshToken: s.plain, refreshExpiresAt: s.expiresAt } };
+    reply.setCookie(REFRESH_COOKIE, s.plain, refreshCookieOptions(req));
+    return { revoked: s.revoked, tokens: {} };
+  }
+
+  /** A senha digitada confere com a da conta logada? */
+  async function passwordMatches(userId: string, typed: string): Promise<boolean> {
+    const user = await app.prisma.user.findUnique({ where: { id: userId }, select: { passwordHash: true } });
+    return !!user?.passwordHash && verifyPassword(user.passwordHash, typed);
+  }
+
   // Perfil do usuário autenticado (o frontend usa após login/refresh).
   // Inclui o período letivo GLOBAL (RF-20 v2): resolvido pelo calendário acadêmico agendado
   // pelos admins; sem calendário, cai na heurística de meses como sugestão.
@@ -27,23 +43,28 @@ export async function accountRoutes(app: FastifyInstance) {
     return { ...toPublicUser(user), period: resolvePeriod(calendar) };
   });
 
-  // Troca de senha autenticada (exige a senha atual; revoga as outras sessões por segurança).
+  // Troca de senha autenticada (exige a senha atual; encerra as outras sessões por segurança).
   // Aceita segredo, então tem o mesmo teto curto do login: com um access token roubado em mãos,
   // o limite geral daria 120 palpites de senha por minuto.
-  app.post("/password", {
-    preHandler: app.requireAuth,
-    config: { rateLimit: { max: env.AUTH_RATE_LIMIT_MAX, timeWindow: "1 minute" } },
-  }, async (req, reply) => {
-    const { current, next } = z.object({
-      current: z.string(), next: z.string().min(10),
-    }).parse(req.body);
-    const user = await app.prisma.user.findUnique({ where: { id: req.user.sub } });
-    if (!user?.passwordHash || !(await argon2.verify(user.passwordHash, current)))
+  app.post("/password", { preHandler: app.requireAuth, ...strictByAccount }, async (req, reply) => {
+    const { current, next } = z.object({ current: typedPassword, next: newPassword }).parse(req.body);
+    if (!(await passwordMatches(req.user.sub, current)))
       return reply.code(401).send({ error: "senha atual incorreta" });
-    await app.prisma.user.update({ where: { id: user.id }, data: { passwordHash: await argon2.hash(next) } });
-    const { plain } = await replaceAllSessions(app.prisma, user.id);
-    reply.setCookie(REFRESH_COOKIE, plain, refreshCookieOptions(req));
-    await audit(app.prisma, { userId: user.id, action: "auth.password_set", ip: req.ip });
+    await app.prisma.user.update({ where: { id: req.user.sub }, data: { passwordHash: await hashPassword(next) } });
+    const { revoked, tokens } = await renewOnlyThisSession(req, reply);
+    await audit(app.prisma, { userId: req.user.sub, action: "auth.password_set", ip: req.ip });
+    return { revoked, ...tokens };
+  });
+
+  // Excluir a própria conta: apaga matrículas, notas, agenda e cenários. Sem lixeira, por isso a
+  // senha. Até a v14 só um admin conseguia, e as lojas de aplicativo exigem que a pessoa possa.
+  app.delete("/", { preHandler: app.requireAuth, ...strictByAccount }, async (req, reply) => {
+    const { password } = z.object({ password: typedPassword }).parse(req.body);
+    if (!(await passwordMatches(req.user.sub, password)))
+      return reply.code(401).send({ error: "senha incorreta" });
+    await deleteAccount(app.prisma, req.user.sub);
+    await audit(app.prisma, { action: "user.self_delete", entity: "User", entityId: req.user.sub });
+    reply.clearCookie(REFRESH_COOKIE, { path: refreshCookieOptions(req).path });
     return reply.code(204).send();
   });
 
@@ -55,7 +76,7 @@ export async function accountRoutes(app: FastifyInstance) {
       theme: themeSchema.optional(),
       accent: accentSchema.optional(),
       sidebar: sidebarSchema.optional(),
-      name: z.string().min(2).optional(),
+      name: z.string().trim().min(2).max(120).optional(),
       matricula: z.string().trim().max(30).transform((v) => v || null).nullable().optional(),
       shift: z.enum(["matutino", "vespertino", "noturno", "integral"]).nullable().optional(),
     }).strict().parse(req.body);
@@ -83,27 +104,27 @@ export async function accountRoutes(app: FastifyInstance) {
     return importUser(app.prisma, req.user.sub, req.body);
   });
 
-  // Segurança: sessões ativas (refresh tokens vivos) do próprio usuário. Nunca devolve o token
-  // nem seu hash — só metadados, para o usuário reconhecer e encerrar o que não for dele.
+  // Segurança: sessões abertas, uma por aparelho. Nunca devolve o token nem o hash — só o que
+  // ajuda a pessoa a reconhecer e encerrar o que não for dela. `current` marca a deste pedido.
   app.get("/sessions", { preHandler: app.requireAuth }, async (req) => {
-    const rows = await app.prisma.refreshToken.findMany({
-      where: { userId: req.user.sub, revokedAt: null, expiresAt: { gt: new Date() } },
-      orderBy: { createdAt: "desc" },
-      select: { id: true, createdAt: true, expiresAt: true },
-    });
-    return { sessions: rows, count: rows.length };
+    const rows = await listSessions(app.prisma, req.user.sub);
+    return { sessions: rows.map((r) => ({ ...r, current: r.id === req.user.sid })), count: rows.length };
+  });
+
+  // Encerra UMA sessão (o celular que ficou no ônibus). Id de outra pessoa dá 404, não 403.
+  app.delete("/sessions/:id", { preHandler: app.requireAuth }, async (req, reply) => {
+    const { id } = z.object({ id: z.string().min(1).max(64) }).parse(req.params);
+    if (!(await revokeSessions(app.prisma, req.user.sub, id))) throw notFound("sessão não encontrada");
+    await audit(app.prisma, { userId: req.user.sub, action: "auth.session_revoke", entity: "Session", entityId: id, ip: req.ip });
+    return reply.code(204).send();
   });
 
   // Encerra TODAS as outras sessões (mantém a atual viva). Útil após suspeita de vazamento.
-  // O cookie de refresh tem path=/auth e NÃO chega aqui, então não dá para saber qual é a sessão
-  // atual e poupá-la: troca-se todas por uma nova, entregue a quem pediu.
   app.post("/sessions/revoke-others", { preHandler: app.requireAuth }, async (req, reply) => {
-    const { plain, revoked: total } = await replaceAllSessions(app.prisma, req.user.sub);
-    reply.setCookie(REFRESH_COOKIE, plain, refreshCookieOptions(req));
-    const revoked = Math.max(0, total - 1); // a de quem pediu também foi trocada, mas continua
+    const { revoked, tokens } = await renewOnlyThisSession(req, reply);
     await audit(app.prisma, {
       userId: req.user.sub, action: "auth.revoke_others", meta: { revoked }, ip: req.ip,
     });
-    return { revoked };
+    return { revoked, ...tokens };
   });
 }

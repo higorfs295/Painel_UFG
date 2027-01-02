@@ -2,7 +2,7 @@
 // Fica fora das rotas para que o handler seja só "valida → chama → responde", e para que a
 // heurística de plausibilidade (prefixo da grade, notas, agenda) possa evoluir isolada.
 import type { PrismaClient } from "@prisma/client";
-import argon2 from "argon2";
+import { hashPassword } from "../../lib/password.js";
 import { encryptField } from "../../lib/fieldCrypto.js";
 import { badRequest } from "../../lib/errors.js";
 
@@ -33,7 +33,7 @@ export async function seedFakeStudents(
   });
   if (subjects.length === 0) throw badRequest("curso sem disciplinas");
 
-  const hash = await argon2.hash(input.password); // um hash só: argon2 é caro de propósito
+  const hash = await hashPassword(input.password); // um hash só: argon2 é caro de propósito
   const stamp = Date.now().toString(36);
   const emails: string[] = [];
 

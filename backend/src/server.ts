@@ -1,4 +1,7 @@
 import { buildApp } from "./app.js";
+import { env } from "./env.js";
+import { pruneAudit } from "./lib/audit.js";
+import { pruneInvites } from "./lib/invite.js";
 import { pruneRefreshTokens } from "./lib/session.js";
 import { RETENTION_DAYS, purgeExpiredCourses } from "./modules/courses/service.js";
 
@@ -12,12 +15,12 @@ try {
   process.exit(1);
 }
 
-// Expurgo periódico de tokens vencidos/revogados (a tabela cresce a cada login/rotação).
-// Simples por processo; com várias réplicas, mover para um worker/cron único.
-const runPrune = () =>
-  pruneRefreshTokens(app.prisma)
-    .then((n) => n && app.log.info(`expurgo: ${n} refresh tokens removidos`))
-    .catch((err) => app.log.warn({ err }, "falha no expurgo de tokens"));
+// Limpeza diária. Simples por processo; são apagamentos idempotentes, então duas réplicas
+// rodando juntas não se atrapalham.
+const prune = (what: string, run: () => Promise<number>) =>
+  run()
+    .then((n) => n && app.log.info(`limpeza: ${n} ${what}`))
+    .catch((err) => app.log.warn({ err }, `falha na limpeza: ${what}`));
 // Lixeira de cursos (RF-28): quem passou de RETENTION_DAYS dias é apagado de vez.
 const runCoursePurge = () =>
   purgeExpiredCourses(app.prisma)
@@ -25,7 +28,12 @@ const runCoursePurge = () =>
       app.log.warn(`lixeira: ${slugs.length} curso(s) expurgado(s) após ${RETENTION_DAYS} dias — ${slugs.join(", ")}`))
     .catch((err) => app.log.warn({ err }, "falha no expurgo da lixeira de cursos"));
 
-const runDaily = () => { void runPrune(); void runCoursePurge(); };
+const runDaily = () => {
+  void prune("refresh tokens vencidos", () => pruneRefreshTokens(app.prisma));
+  void prune("links de convite antigos", () => pruneInvites(app.prisma));
+  void prune(`eventos de auditoria com mais de ${env.AUDIT_RETENTION_DAYS} dias`, () => pruneAudit(app.prisma));
+  void runCoursePurge();
+};
 runDaily();
 const pruneTimer = setInterval(runDaily, 24 * 60 * 60 * 1000);
 pruneTimer.unref(); // não segura o event loop no shutdown
@@ -38,6 +46,8 @@ for (const sig of ["SIGINT", "SIGTERM"] as const) {
     if (closing) return;
     closing = true;
     app.log.info(`recebido ${sig}, encerrando graciosamente…`);
+    // uma conexão presa não pode segurar o deploy: depois disso a hospedagem mataria o processo
+    setTimeout(() => { app.log.warn("encerramento demorou demais; saindo"); process.exit(1); }, 10_000).unref();
     try { await app.close(); process.exit(0); }
     catch (err) { app.log.error(err); process.exit(1); }
   });

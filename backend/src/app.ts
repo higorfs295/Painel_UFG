@@ -14,6 +14,8 @@ import { scheduleRoutes, SigaaError } from "./modules/schedules/routes.js";
 import { accountRoutes } from "./modules/account/routes.js";
 import { OwnershipError } from "./lib/ownership.js";
 import { AppError } from "./lib/errors.js";
+import { randomUUID } from "node:crypto";
+import { backgroundIdle } from "./lib/background.js";
 import { trustProxy, isProd, docsEnabled, API_ALIAS_PREFIX } from "./env.js";
 import { performancePlugin } from "./plugins/performance.js";
 import { docsPlugin } from "./plugins/docs.js";
@@ -30,6 +32,13 @@ export async function buildApp() {
     // atrás de proxy/CDN (Render, Caddy): respeita X-Forwarded-For para req.ip
     // (rate limit por IP correto) e X-Forwarded-Proto (cookies Secure).
     trustProxy,
+    // Um cliente que abre a conexão e manda o corpo a conta-gotas prendia o soquete para sempre:
+    // o padrão do Fastify é não ter prazo.
+    requestTimeout: 30_000,
+    bodyLimit: 1024 * 1024,       // 1 MiB: cabe uma matriz ou um backup; login e afins têm 8 KiB
+    pluginTimeout: 60_000,        // plugins/prisma insiste alguns segundos enquanto o banco acorda
+    // id imprevisível e igual no log e na resposta de erro: a pessoa informa o código, você acha a linha
+    genReqId: () => randomUUID(),
     // ---- Namespace alias (RNF-11) ------------------------------------------------
     // A API atende no caminho normal (`/auth`, `/me`, `/admin`…) E sob um alias
     // (`/api/auth`, `/api/me`…). Necessário quando frontend e API dividem a MESMA
@@ -56,7 +65,8 @@ export async function buildApp() {
       redact: {
         paths: [
           "req.headers.authorization", "req.headers.cookie", "res.headers[\"set-cookie\"]",
-          "*.password", "*.passwordHash", "*.token", "*.tokenHash", "*.accessToken",
+          "*.password", "*.passwordHash", "*.token", "*.tokenHash", "*.accessToken", "*.refreshToken",
+          "*.link",  // link de convite/redefinição troca a senha da conta: é segredo também
         ],
         remove: true,
       },
@@ -83,11 +93,22 @@ export async function buildApp() {
     }
     if (err.statusCode && err.statusCode < 500) return reply.code(err.statusCode).send({ error: err.message });
     req.log.error(err);
-    return reply.code(500).send({ error: "erro interno" });
+    return reply.code(500).send({ error: "erro interno", requestId: req.id });
   });
 
+  // Caminho inexistente também conta no limite: sem isso, varrer a API atrás de rotas era de graça.
+  // (Não dá para usar app.rateLimit antes do registro dos plugins; aqui eles já subiram.)
+  app.setNotFoundHandler({ preHandler: app.rateLimit() }, (_req, reply) =>
+    reply.code(404).send({ error: "rota não encontrada" }));
+
   // Rotas registradas UMA vez; o alias chega até aqui já reescrito (ver `rewriteUrl` acima).
+  // /health: o processo está de pé. Não toca no banco, para a sonda da hospedagem não manter o
+  // Neon acordado o mês inteiro. /health/ready: está de pé E o banco responde.
   app.get("/health", async () => ({ ok: true }));
+  app.get("/health/ready", async (req, reply) => {
+    try { await app.prisma.$queryRaw`SELECT 1`; return { ok: true }; }
+    catch (err) { req.log.warn({ err }, "banco não respondeu à sonda"); return reply.code(503).send({ ok: false }); }
+  });
   await app.register(authRoutes,    { prefix: "/auth" });
   await app.register(userRoutes,    { prefix: "/users" });      // admin (RF-01)
   await app.register(courseRoutes,  { prefix: "/courses" });
@@ -101,6 +122,9 @@ export async function buildApp() {
   await app.register(adminRoutes,   { prefix: "/admin" });   // estatísticas e visão geral (RF-21)
   await app.register(observabilityRoutes, { prefix: "/admin" }); // métricas + auditoria (RF-27)
   await app.register(devToolsRoutes, { prefix: "/admin/dev" });  // gerador de massa (só DEV_TOOLS)
+
+  // ao encerrar, espera os e-mails que estavam saindo (roda antes de o banco desconectar)
+  app.addHook("preClose", backgroundIdle);
 
   return app;
 }

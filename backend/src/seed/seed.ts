@@ -4,7 +4,7 @@
 // Idempotente. Requer SEED_ADMIN_PASSWORD; SEED_STUDENT_PASSWORD é opcional (cai no admin).
 // Para criar mais alunos conforme o desenvolvimento, basta adicionar objetos em students.json.
 import { PrismaClient } from "@prisma/client";
-import argon2 from "argon2";
+import { hashPassword } from "../lib/password.js";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
@@ -82,7 +82,7 @@ async function main() {
   if (!pwd || pwd.length < 10) throw new Error("Defina SEED_ADMIN_PASSWORD (>=10 caracteres).");
   const studentPwd = process.env.SEED_STUDENT_PASSWORD || pwd;
   if (studentPwd.length < 10) throw new Error("SEED_STUDENT_PASSWORD precisa de >=10 caracteres.");
-  const [adminHash, studentHash] = await Promise.all([argon2.hash(pwd), argon2.hash(studentPwd)]);
+  const [adminHash, studentHash] = await Promise.all([hashPassword(pwd), hashPassword(studentPwd)]);
 
   // 1) curso + matriz (mesmo caminho de POST /courses/import — RF-13)
   await importCourse(prisma, matriz);

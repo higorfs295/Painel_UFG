@@ -4,6 +4,7 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { assertEnrollmentOwner, assertTaskOwner } from "../../lib/ownership.js";
 import { stripUndefined } from "../../lib/strip.js";
+import { assertRoom } from "../../lib/quota.js";
 
 const taskSchema = z.object({
   title: z.string().min(2).max(160),
@@ -30,6 +31,7 @@ export async function plannerRoutes(app: FastifyInstance) {
     const { id } = z.object({ id: z.string() }).parse(req.params);
     const body = taskSchema.parse(req.body);
     await assertEnrollmentOwner(app.prisma, id, req.user.sub);
+    await assertRoom("tasks", () => app.prisma.studyTask.count({ where: { enrollmentId: id } }));
     const created = await app.prisma.studyTask.create({
       data: {
         enrollmentId: id, title: body.title, kind: body.kind, done: body.done,

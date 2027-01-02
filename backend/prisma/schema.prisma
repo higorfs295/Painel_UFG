@@ -89,6 +89,7 @@ model InviteToken {                              // fluxo: admin cria usuário -
   purpose   String   @default("SET_PASSWORD")    // SET_PASSWORD | RESET_PASSWORD
   expiresAt DateTime
   usedAt    DateTime?
+  createdAt DateTime @default(now())             // teto de links por hora (lib/invite)
   @@index([userId])                              // reemissão/cascade filtram por userId
 }
 
@@ -99,8 +100,14 @@ model RefreshToken {
   tokenHash String   @unique
   expiresAt DateTime
   revokedAt DateTime?
+  rotatedAt DateTime?                            // revogado por ROTAÇÃO (não por logout): abre a tolerância de lib/session
+  familyId  String                               // a sessão: todos os tokens do mesmo login, no mesmo aparelho
+  client    String   @default("WEB")             // WEB (cookie httpOnly) | MOBILE (corpo da resposta)
+  device    String?                              // rótulo para a pessoa reconhecer ("Firefox no Linux")
   createdAt DateTime @default(now())
-  @@index([userId])                              // revogação de família + cascade filtram por userId
+  startedAt DateTime @default(now())             // quando o login aconteceu; a rotação copia
+  @@index([userId])                              // revogação de sessões + cascade filtram por userId
+  @@index([familyId])                            // requireAuth confere se a sessão ainda vive
   @@index([expiresAt])                            // expurgo de tokens vencidos
 }
 

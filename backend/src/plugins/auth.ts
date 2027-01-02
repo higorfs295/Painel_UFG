@@ -1,12 +1,16 @@
-// JWT de acesso curto + refresh token opaco em cookie httpOnly (ver ESPECIFICACAO.md §8).
+// JWT de acesso curto + refresh token opaco (ver ESPECIFICACAO.md §8): em cookie httpOnly no site,
+// no corpo da resposta para o aplicativo (modules/auth).
 import fp from "fastify-plugin";
 import jwt from "@fastify/jwt";
 import cookie from "@fastify/cookie";
-import type { preHandlerHookHandler } from "fastify";
+import type { FastifyRequest, preHandlerHookHandler } from "fastify";
 import { env, isProd, corsOrigins, API_ALIAS_PREFIX } from "../env.js";
+import { isSessionAlive } from "../lib/session.js";
 
 // claims que colocamos no access token
-export type AccessClaims = { sub: string; role: "ADMIN" | "USER" };
+// `sid` é a sessão (família do refresh). Opcional só por causa dos tokens emitidos antes da v15,
+// que vencem sozinhos em JWT_EXPIRES.
+export type AccessClaims = { sub: string; role: "ADMIN" | "USER"; sid?: string };
 
 declare module "fastify" {
   interface FastifyInstance {
@@ -30,17 +34,24 @@ export const authPlugin = fp(async (app) => {
   // O refresh opaco vai em cookie httpOnly, lido manualmente na rota /auth/refresh.
   await app.register(jwt, {
     secret: env.JWT_SECRET,
-    sign: { expiresIn: env.JWT_EXPIRES },
+    sign: { algorithm: "HS256", expiresIn: env.JWT_EXPIRES },
+    verify: { algorithms: ["HS256"] }, // só o algoritmo que assinamos
   });
 
+  // Assinatura válida E sessão ainda aberta: sair, trocar a senha ou encerrar a sessão em Ajustes
+  // vale na hora, e não quando o JWT vencer.
+  async function authenticated(req: FastifyRequest): Promise<boolean> {
+    try { await req.jwtVerify(); } catch { return false; }
+    const { sub, sid } = req.user;
+    return sid === undefined || isSessionAlive(app.prisma, sub, sid);
+  }
+
   app.decorate("requireAuth", async (req, reply) => {
-    try { await req.jwtVerify(); }
-    catch { return reply.code(401).send({ error: "não autenticado" }); }
+    if (!(await authenticated(req))) return reply.code(401).send({ error: "não autenticado" });
   });
 
   app.decorate("requireAdmin", async (req, reply) => {
-    try { await req.jwtVerify(); }
-    catch { return reply.code(401).send({ error: "não autenticado" }); }
+    if (!(await authenticated(req))) return reply.code(401).send({ error: "não autenticado" });
     // O papel vem do BANCO, não do token: quem perde o cargo (ou a conta) perde o acesso na
     // hora, e não quando o access token de 15 min vencer.
     const user = await app.prisma.user.findUnique({ where: { id: req.user.sub }, select: { role: true } });
