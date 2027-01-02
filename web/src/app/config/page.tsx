@@ -9,14 +9,16 @@ import toast from "react-hot-toast";
 import { AccentPicker, AppearancePreview, SidebarPicker } from "@/components/appearance-picker";
 import { Cena } from "@/components/arte/cena";
 import { BrandMark } from "@/components/brand";
-import { Aba, AbaConteudo, Abas, AbasLista, Barras, Bloco, Botao, Campo, Carregando, Codigo, Entrada, Falha, Icone, Iniciais, Losangos, Selecao, Senha, Vazio } from "@/components/kit";
+import { Aba, AbaConteudo, Abas, AbasLista, Barras, Bloco, Botao, Campo, Carregando, Codigo, Entrada, Falha, Icone, Iniciais, Janela, JanelaFechar, JanelaGatilho, JanelaPainel, Losangos, Selecao, Senha, Vazio } from "@/components/kit";
 import { shortCourse } from "@/components/layout/topo";
+import { ApiError, motivo, setAccessToken } from "@/lib/api/client";
 import { courses, me } from "@/lib/api/endpoints";
+import { clearSessionHint } from "@/lib/api/session-hint";
 import type { Shift, Theme } from "@/lib/api/types";
 import { useAuth } from "@/lib/auth-store";
 import { APP_NAME } from "@/lib/branding";
 import { reportError } from "@/lib/monitoring";
-import { fmtDate } from "@/lib/utils";
+import { fmtDate, timeAgo } from "@/lib/utils";
 
 const TURNOS: { v: Shift; rotulo: string }[] = [
   { v: "matutino", rotulo: "Matutino" }, { v: "vespertino", rotulo: "Vespertino" }, { v: "noturno", rotulo: "Noturno" }, { v: "integral", rotulo: "Integral" },
@@ -151,7 +153,7 @@ function Seguranca() {
       setP({ atual: "", nova: "", conf: "" });
       toast.success("Senha alterada. As outras sessões foram encerradas.");
       qc.invalidateQueries({ queryKey: ["sessions"] });
-    } catch { toast.error("A senha não mudou. Confira a senha atual."); }
+    } catch (e) { toast.error(`A senha não mudou: ${motivo(e) ?? "confira a senha atual"}.`); }
     setEnviando(null);
   }
   async function encerrar() {
@@ -162,6 +164,13 @@ function Seguranca() {
       toast.success(r.revoked === 1 ? "Uma sessão encerrada." : `${r.revoked} sessões encerradas.`);
     } catch { toast.error("As sessões não foram encerradas. Tente de novo."); }
     setEnviando(null);
+  }
+  async function encerrarUma(id: string, nome: string) {
+    try {
+      await me.revokeSession(id);
+      toast.success(`Sessão encerrada: ${nome}.`);
+    } catch { toast.error("A sessão não foi encerrada. Tente de novo."); }
+    qc.invalidateQueries({ queryKey: ["sessions"] });
   }
 
   return (
@@ -178,14 +187,66 @@ function Seguranca() {
         acao={<Botao variante="linha" tamanho="p" icone="sair" carregando={enviando === "sessoes"} disabled={!s || s.count < 2} onClick={encerrar}>Encerrar as outras</Botao>}>
         {isError ? <div className="p-5"><Falha tentar={() => refetch()}>As sessões não carregaram.</Falha></div> : !s ? <Carregando className="h-40" /> : (
           <ul className="divide-y divide-linha2">
-            {s.sessions.slice(0, 8).map((x) => (
-              <li key={x.id} className="flex items-center gap-3 px-5 py-3"><Icone nome="computador" className="text-tinta2" /><span className="flex-1">Aberta em {fmtDate.format(new Date(x.createdAt))}</span><span className="text-sm text-tinta2">vale até {fmtDate.format(new Date(x.expiresAt))}</span></li>
-            ))}
-            {s.count > 8 && <li className="px-5 py-3 text-tinta2">e mais {s.count - 8}</li>}
+            {s.sessions.slice(0, 12).map((x) => {
+              const nome = x.device ?? (x.client === "MOBILE" ? "Aplicativo" : "Navegador não identificado");
+              return (
+                <li key={x.id} className="flex items-center gap-3.5 px-5 py-3">
+                  <Icone nome={x.client === "MOBILE" ? "celular" : "computador"} className="size-6 text-tinta2" />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-medium">{nome}{x.client === "MOBILE" && x.device && <span className="font-normal text-tinta2">, no aplicativo</span>}</p>
+                    <p className="text-sm text-tinta2">{x.current ? "É esta sessão" : `Usada ${timeAgo(x.lastUsedAt)}`}, aberta em {fmtDate.format(new Date(x.startedAt))}</p>
+                  </div>
+                  {!x.current && <Botao variante="liso" tamanho="p" onClick={() => encerrarUma(x.id, nome)} aria-label={`Encerrar a sessão ${nome}`}>Encerrar</Botao>}
+                </li>
+              );
+            })}
+            {s.count > 12 && <li className="px-5 py-3 text-tinta2">e mais {s.count - 12}</li>}
           </ul>
         )}
       </Bloco>
+      <ExcluirConta />
     </div>
+  );
+}
+
+function ExcluirConta() {
+  const { user, clear } = useAuth();
+  const qc = useQueryClient();
+  const [aberta, setAberta] = useState(false);
+  const [senha, setSenha] = useState("");
+  const [erro, setErro] = useState("");
+  const [enviando, setEnviando] = useState(false);
+
+  async function excluir(e: React.FormEvent) {
+    e.preventDefault();
+    setErro(""); setEnviando(true);
+    try {
+      await me.deleteAccount(senha);
+      setAccessToken(null); clearSessionHint(); qc.clear();
+      toast.success("Conta excluída.");
+      clear(); // a casca leva para a entrada
+    } catch (err) {
+      const st = err instanceof ApiError ? err.status : 0;
+      setErro(st === 401 ? "A senha não confere." : st === 400 ? "Esta é a única conta de administração. Promova outra pessoa antes." : "A conta não foi excluída. Tente de novo em instantes.");
+    }
+    setEnviando(false);
+  }
+  return (
+    <Bloco className="xl:col-span-2" titulo="Excluir a conta" descricao="Apaga suas matrículas, notas, agenda, anotações e cronogramas. Não tem volta: baixe o backup antes, na aba de cursos.">
+      <Janela open={aberta} onOpenChange={(v) => { setAberta(v); setSenha(""); setErro(""); }}>
+        <JanelaGatilho asChild><Botao variante="linha" icone="lixo" className="text-perigo-texto">Excluir minha conta</Botao></JanelaGatilho>
+        <JanelaPainel titulo="Excluir a conta de vez?" descricao={<>Tudo o que {user?.email} guardou aqui é apagado agora. Ninguém consegue recuperar, nem a administração.</>}>
+          <form onSubmit={excluir} className="space-y-5">
+            <Campo rotulo="Sua senha, para confirmar"><Senha autoComplete="current-password" required value={senha} onChange={(e) => setSenha(e.target.value)} /></Campo>
+            {erro && <Falha>{erro}</Falha>}
+            <div className="flex flex-wrap justify-end gap-2">
+              <JanelaFechar asChild><Botao variante="linha" type="button">Manter a conta</Botao></JanelaFechar>
+              <Botao type="submit" variante="perigo" icone="lixo" disabled={!senha} carregando={enviando}>Excluir de vez</Botao>
+            </div>
+          </form>
+        </JanelaPainel>
+      </Janela>
+    </Bloco>
   );
 }
 

@@ -16,15 +16,16 @@ export const auth = {
     api<{ accessToken: string; user: User }>("/auth/login", {
       method: "POST", body: JSON.stringify({ email, password }),
     }),
-  register: (name: string, email: string, password: string) =>
-    api<{ accessToken: string; user: User }>("/auth/register", {
+  /** `pending`: a instância confirma o e-mail antes, e a senha é criada pelo link. */
+  register: (name: string, email: string, password?: string) =>
+    api<{ accessToken: string; user: User } | { pending: true }>("/auth/register", {
       method: "POST", body: JSON.stringify({ name, email, password }),
     }),
   logout: () => api<void>("/auth/logout", { method: "POST" }),
   acceptInvite: (token: string, password: string) =>
     api<void>("/auth/invite/accept", { method: "POST", body: JSON.stringify({ token, password }) }),
   forgot: (email: string) =>
-    api<{ ok: boolean }>("/auth/password/forgot", { method: "POST", body: JSON.stringify({ email }) }),
+    api<{ ok: boolean; emailEnabled: boolean }>("/auth/password/forgot", { method: "POST", body: JSON.stringify({ email }) }),
   /**
    * Restaura a sessão pelo cookie httpOnly, no boot do app. `null` = não há sessão (ou ela
    * expirou). Se o servidor não puder responder agora, lança SessaoIndisponivel: quem chama
@@ -59,7 +60,9 @@ export const me = {
   }) =>
     api<User>("/me/settings", { method: "PATCH", body: JSON.stringify(patch) }),
   changePassword: (current: string, next: string) =>
-    api<void>("/me/password", { method: "POST", body: JSON.stringify({ current, next }) }),
+    api<{ revoked: number }>("/me/password", { method: "POST", body: JSON.stringify({ current, next }) }),
+  deleteAccount: (password: string) =>
+    api<void>("/me", { method: "DELETE", body: JSON.stringify({ password }) }),
   enrollments: () => api<Enrollment[]>("/me/enrollments"),
   selfEnroll: (courseSlug: string) =>
     api<Enrollment>("/me/enrollments", { method: "POST", body: JSON.stringify({ courseSlug }) }),
@@ -79,6 +82,7 @@ export const me = {
   history: (enrollmentId: string) => api<History>(`/me/enrollments/${enrollmentId}/history`),
   achievements: (enrollmentId: string) => api<Achievements>(`/me/enrollments/${enrollmentId}/achievements`),
   sessions: () => api<{ sessions: SessionInfo[]; count: number }>("/me/sessions"),
+  revokeSession: (id: string) => api<void>(`/me/sessions/${id}`, { method: "DELETE" }),
   revokeOtherSessions: () => api<{ revoked: number }>("/me/sessions/revoke-others", { method: "POST" }),
   exportBackup: () => api<unknown>("/me/export"),
   importBackup: (data: unknown) => api<{ restored: number; skippedCourses: string[] }>("/me/import", {

@@ -10,15 +10,24 @@ const alvo = (e: AuditEntry) => {
   const m = (e.meta ?? {}) as Record<string, unknown>;
   return typeof m.target === "string" ? m.target : typeof m.slug === "string" ? m.slug : typeof m.title === "string" ? `“${m.title}”` : e.entityId ?? "";
 };
+const curso = (e: AuditEntry) => ((e.meta ?? {}) as { course?: string }).course ?? "um curso";
 const criadas = (e: AuditEntry) => ((e.meta ?? {}) as { created?: number }).created;
 
 const ROTULOS: Record<string, Rotulo> = {
   "auth.login": { texto: () => "entrou no sistema", icone: "entrar", tom: "co", grupo: "Acesso" },
   "auth.login_failed": { texto: () => "errou a senha", icone: "alerta", tom: "perigo", grupo: "Acesso" },
   "auth.password_set": { texto: () => "definiu uma senha nova", icone: "chave", tom: "ok", grupo: "Acesso" },
+  "auth.register": { texto: () => "criou a conta", icone: "pessoa-mais", tom: "ok", grupo: "Acesso" },
+  "auth.refresh_reuse": { texto: () => "teve uma sessão derrubada: o token dela apareceu duas vezes", icone: "escudo", tom: "perigo", grupo: "Acesso" },
+  "auth.session_revoke": { texto: () => "encerrou uma sessão", icone: "sair", tom: "neutro", grupo: "Acesso" },
   "auth.revoke_others": { texto: () => "encerrou as outras sessões", icone: "sair", tom: "neutro", grupo: "Acesso" },
   "user.role": { texto: (e) => `mudou o papel de ${alvo(e)}`, icone: "cracha", tom: "simulada", grupo: "Usuários" },
   "user.update": { texto: (e) => `editou o cadastro de ${alvo(e)}`, icone: "lapis", tom: "simulada", grupo: "Usuários" },
+  "user.create": { texto: (e) => `criou a conta ${alvo(e)}`, icone: "pessoa-mais", tom: "ok", grupo: "Usuários" },
+  "user.invite": { texto: (e) => `gerou um link de senha para ${alvo(e)}`, icone: "link", tom: "aviso", grupo: "Usuários" },
+  "user.enroll": { texto: (e) => `matriculou ${alvo(e)} em ${curso(e)}`, icone: "mochila", tom: "ok", grupo: "Usuários" },
+  "user.unenroll": { texto: (e) => `tirou ${alvo(e)} de ${curso(e)}`, icone: "mochila", tom: "aviso", grupo: "Usuários" },
+  "user.self_delete": { texto: () => "excluiu a própria conta", icone: "pessoa-x", tom: "neutro", grupo: "Usuários" },
   "user.import": { texto: (e) => criadas(e) === 1 ? "importou uma conta" : `importou ${criadas(e) ?? "várias"} contas`, icone: "pessoa-mais", tom: "ok", grupo: "Usuários" },
   "user.delete": { texto: (e) => `removeu a conta ${alvo(e)}`, icone: "pessoa-x", tom: "perigo", grupo: "Usuários" },
   "user.sessions_revoke": { texto: (e) => `encerrou as sessões de ${alvo(e)}`, icone: "sair", tom: "aviso", grupo: "Usuários" },

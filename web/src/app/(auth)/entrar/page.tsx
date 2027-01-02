@@ -48,8 +48,9 @@ export default function EntrarPage() {
   async function forgot() {
     if (!email.trim()) { setErr("Informe o e-mail para receber o link."); return; }
     try {
-      await auth.forgot(email.trim());
-      toast.success("Se houver conta com esse e-mail, o link de redefinição foi enviado.");
+      const r = await auth.forgot(email.trim());
+      if (r.emailEnabled) toast.success("Se houver conta com esse e-mail, o link chega em instantes. Ele vale por pouco tempo.");
+      else toast("Esta instância não envia e-mail. Peça um link de senha a um administrador.", { duration: 8000 });
     } catch {
       toast.error("Não foi possível enviar agora. Tente de novo em instantes.");
     }

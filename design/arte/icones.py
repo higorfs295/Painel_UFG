@@ -34,7 +34,7 @@ NOMES = {
     "marcador": "bookmark", "raio": "zap", "chip": "cpu", "banco": "database", "texto": "file-text",
     "pasta": "folder", "cracha": "membercard", "calendario": "calendar", "pessoa": "user", "pessoa-mais": "user-plus",
     "pessoa-menos": "user-minus", "pessoa-x": "user-x", "ensaio": "test-tube", "linha": "chart-line",
-    "subindo": "trending-up", "cores": "colors-swatch", "sol": "sun", "lua": "moon", "computador": "laptop",
+    "subindo": "trending-up", "cores": "colors-swatch", "sol": "sun", "lua": "moon", "computador": "laptop", "celular": "smartphone",
     "github": "github", "bandeira": "flag", "fogo": "fire", "chapeu": "crown", "festa": "party-popper",
     "ferramentas": "tools", "arvore": "tree", "mapa": "map", "meta": "goal", "globo": "globe", "sino": "bell",
     "moedas": "coins", "infinito": "infinity", "velocidade": "speed-medium", "script": "script", "aperto": "power",

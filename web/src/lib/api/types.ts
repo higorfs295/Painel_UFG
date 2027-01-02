@@ -91,11 +91,17 @@ export type AdminStats = {
 
 export type AdminConfig = {
   registration: { allowed: boolean; envDefault: boolean; source: "settings" | "env" };
-  invite: { expiresHours: number };
+  invite: { expiresHours: number; resetMinutes: number };
   appUrl: string;
   env: string;
   devTools: boolean;
   mail: { configured: boolean; host: string | null; port: number; from: string; user: string | null };
+  security: {
+    fieldEncryption: boolean;
+    unverifiedDomains: boolean;
+    /** como a API enxerga quem está pedindo: serve para acertar o TRUST_PROXY */
+    network: { trustProxy: string; ip: string; peer: string | null; forwardedFor: string | null };
+  };
 };
 
 // ═══ Gestão acadêmica ampliada (RF-22..27) ═══
@@ -157,7 +163,11 @@ export type AuditEntry = {
   meta: unknown; ip: string | null; createdAt: string; user?: { name: string; email: string } | null;
 };
 
-export type SessionInfo = { id: string; createdAt: string; expiresAt: string };
+/** Uma por aparelho (v15). `current` é a desta aba. */
+export type SessionInfo = {
+  id: string; client: "WEB" | "MOBILE"; device: string | null;
+  startedAt: string; lastUsedAt: string; expiresAt: string; current: boolean;
+};
 
 export type TimelinePoint = { at: string; count: number; errors5xx: number; errors4xx: number; avgMs: number; maxMs: number };
 
@@ -196,7 +206,8 @@ export type CourseReport =
 
 export type Banner = { message: string; tone: "info" | "warning" | "success" };
 export type InstanceSettings = { registrationOpen: boolean; registrationDomains: string[]; banner: Banner | null };
-export type PublicSettings = InstanceSettings;
+/** `confirmEmail`: o cadastro não pede senha, ela nasce no link que chega no e-mail. */
+export type PublicSettings = InstanceSettings & { confirmEmail: boolean; emailEnabled: boolean };
 
 export type ImportPreview =
   | { valid: false; errors: { path: string; message: string }[] }

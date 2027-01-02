@@ -35,6 +35,12 @@ export class ApiError extends Error {
   }
 }
 
+/** Motivo que o servidor deu para recusar um campo (senha fraca, nome longo), se houver. */
+export function motivo(e: unknown): string | undefined {
+  const issues = e instanceof ApiError ? (e.body as { issues?: { message?: string }[] } | undefined)?.issues : undefined;
+  return issues?.[0]?.message;
+}
+
 function buildInit(init: RequestInit): RequestInit {
   return {
     credentials: "include",
@@ -56,8 +62,9 @@ function buildInit(init: RequestInit): RequestInit {
  */
 export type Renovacao = { tipo: "ok" } | { tipo: "expirada" } | { tipo: "indisponivel"; esperar: number };
 
-// Evita várias renovações simultâneas: todas compartilham a mesma promise. Isso também importa
-// para a segurança: dois refreshes com o mesmo cookie disparariam a detecção de reuso do token.
+// Evita várias renovações simultâneas nesta aba: todas compartilham a mesma promise. Entre abas
+// não há como combinar, e duas podem mandar o mesmo cookie; o servidor tolera isso por alguns
+// segundos (REFRESH_GRACE_SECONDS) em vez de tratar como roubo de token.
 let renovando: Promise<Renovacao> | null = null;
 export function renovarSessao(): Promise<Renovacao> {
   renovando ??= (async (): Promise<Renovacao> => {

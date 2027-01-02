@@ -54,3 +54,58 @@ test("o link de redefinir senha abre a tela certa e explica o link vencido", asy
   await page.getByRole("button", { name: "Definir senha" }).click();
   await expect(page.getByText(/já foi usado ou venceu/)).toBeVisible();
 });
+
+test("encerrar um aparelho pela lista derruba só ele, na hora", async ({ page, browser }) => {
+  const outro = await browser.newContext({ userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0" });
+  const la = await outro.newPage();
+  await login(la);
+  await login(page);
+  await page.goto("/config#seguranca");
+  const botoes = page.getByRole("button", { name: "Encerrar a sessão Firefox no Windows" });
+  await expect(botoes.first()).toBeVisible(); // a lista chega depois da tela
+  const quantos = await botoes.count();
+  await botoes.first().click();               // a mais recente vem primeiro
+  await expect(botoes).toHaveCount(quantos - 1);
+  await expect(page.getByText("É esta sessão")).toBeVisible();
+  // o outro aparelho cai no próximo carregamento; este continua
+  await la.reload();
+  await expect(la).toHaveURL(/\/entrar/, { timeout: 15_000 });
+  await page.reload();
+  await expect(page.getByRole("heading", { level: 1, name: "Ajustes" })).toBeVisible({ timeout: 15_000 });
+  await outro.close();
+});
+
+test("três abas renovando a sessão ao mesmo tempo continuam logadas", async ({ page, context }) => {
+  await login(page);
+  const abas = await Promise.all([context.newPage(), context.newPage(), context.newPage()]);
+  await Promise.all(abas.map((a) => a.goto("/config"))); // cada carga manda o mesmo cookie para /auth/refresh
+  for (const a of abas) await expect(a.getByRole("heading", { level: 1, name: "Ajustes" })).toBeVisible({ timeout: 15_000 });
+  await page.reload();
+  await expect(page.getByRole("navigation", { name: "Navegação principal" })).toBeVisible({ timeout: 15_000 });
+});
+
+test("a pessoa exclui a própria conta, com a senha", async ({ page }) => {
+  const email = `sair.${Date.now()}@teste.local`, senha = "vou-embora-daqui-1";
+  await page.goto("/cadastro");
+  await page.getByLabel("Nome").fill("Quem vai embora");
+  await page.getByLabel("E-mail").fill(email);
+  await page.getByLabel("Senha", { exact: true }).fill(senha);
+  await page.getByLabel("Confirmar senha").fill(senha);
+  await page.getByRole("button", { name: "Criar conta" }).click();
+  await page.waitForURL(/\/painel/, { timeout: 15_000 });
+
+  await page.goto("/config#seguranca");
+  await page.getByRole("button", { name: "Excluir minha conta" }).click();
+  const janela = page.getByRole("dialog");
+  await janela.getByLabel("Sua senha, para confirmar").fill("senha-errada-1");
+  await janela.getByRole("button", { name: "Excluir de vez" }).click();
+  await expect(janela.getByText("A senha não confere.")).toBeVisible();
+  await janela.getByLabel("Sua senha, para confirmar").fill(senha);
+  await janela.getByRole("button", { name: "Excluir de vez" }).click();
+  await expect(page).toHaveURL(/\/entrar/, { timeout: 15_000 });
+
+  await page.getByLabel("E-mail").fill(email);
+  await page.getByLabel("Senha").fill(senha);
+  await page.getByRole("button", { name: "Entrar", exact: true }).click();
+  await expect(page.getByText("E-mail ou senha inválidos.")).toBeVisible();
+});

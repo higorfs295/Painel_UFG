@@ -26,7 +26,7 @@ export default function AdminConfigPage() {
       {isError ? <div className="mt-6"><Falha tentar={() => refetch()}>As configurações não carregaram.</Falha></div> : (
         <div className="mt-6 grid items-start gap-6 lg:grid-cols-2">
           <div className="grid min-w-0 gap-6">
-          {st ? <Cadastro key={`c${JSON.stringify(st.settings)}`} st={st} /> : <Carregando className="h-72" />}
+          {st ? <Cadastro key={`c${JSON.stringify(st.settings)}`} st={st} comEmail={cfg?.mail.configured ?? true} /> : <Carregando className="h-72" />}
           <Bloco titulo="E-mail" descricao="Definido nas variáveis do servidor.">
             {!cfg ? <Carregando className="h-32" /> : (
               <>
@@ -42,9 +42,22 @@ export default function AdminConfigPage() {
           <Bloco titulo="Instância" descricao="Só para leitura.">
             {!cfg ? <Carregando className="h-32" /> : (
               <dl className={FICHA}>
-                <div><dt>Ambiente</dt><dd>{cfg.env === "production" ? "produção" : cfg.env}</dd></div><div><dt>Endereço</dt><dd>{cfg.appUrl}</dd></div><div><dt>Convite vale por</dt><dd>{cfg.invite.expiresHours} h</dd></div>
+                <div><dt>Ambiente</dt><dd>{cfg.env === "production" ? "produção" : cfg.env}</dd></div><div><dt>Endereço</dt><dd>{cfg.appUrl}</dd></div><div><dt>Convite vale por</dt><dd>{cfg.invite.expiresHours} h</dd></div><div><dt>Link de redefinir senha</dt><dd>{cfg.invite.resetMinutes} min</dd></div>
                 <div><dt>Cadastro, se ninguém salvar acima</dt><dd>{cfg.registration.envDefault ? "aberto" : "fechado"}</dd></div><div><dt>Ferramentas de desenvolvimento</dt><dd>{cfg.devTools ? "ligadas" : "desligadas"}</dd></div>
               </dl>
+            )}
+          </Bloco>
+          <Bloco titulo="Seu endereço, visto pelo servidor" descricao="O limite de tentativas de login conta por endereço. Ele precisa ser o seu de verdade.">
+            {!cfg ? <Carregando className="h-24" /> : (
+              <>
+                <dl className={FICHA}>
+                  <div><dt>IP</dt><dd className="tabular-nums">{cfg.security.network.ip}</dd></div>
+                  <div><dt>Quem conectou à API</dt><dd className="tabular-nums">{cfg.security.network.peer ?? "não informado"}</dd></div>
+                  <div><dt>Cabeçalho do proxy</dt><dd className="tabular-nums">{cfg.security.network.forwardedFor ?? "nenhum"}</dd></div>
+                  <div><dt>TRUST_PROXY</dt><dd><code>{cfg.security.network.trustProxy}</code></dd></div>
+                </dl>
+                <p className="mt-3 text-sm text-tinta2">{cfg.security.network.trustProxy === "true" ? "Com “true”, quem pede pode inventar o próprio endereço. Troque pelo número de proxies: conte quantos IPs vêm depois do seu no cabeçalho e some 1." : "Compare com o que um site de “qual é meu IP” mostra. Se for outro, ajuste TRUST_PROXY no servidor."}</p>
+              </>
             )}
           </Bloco>
           </div>
@@ -60,7 +73,7 @@ function useDepoisDeSalvar() {
   return () => { for (const k of [["admin-settings"], ["admin-config"], ["public-settings"]]) qc.invalidateQueries({ queryKey: k }); };
 }
 
-function Cadastro({ st }: { st: Awaited<ReturnType<typeof admin.settings>> }) {
+function Cadastro({ st, comEmail }: { st: Awaited<ReturnType<typeof admin.settings>>; comEmail: boolean }) {
   const depois = useDepoisDeSalvar();
   const [aberto, setAberto] = useState(st.settings.registrationOpen);
   const [dominios, setDominios] = useState(st.settings.registrationDomains);
@@ -82,6 +95,7 @@ function Cadastro({ st }: { st: Awaited<ReturnType<typeof admin.settings>> }) {
         </Campo>
         <Botao className="mt-2" variante="linha" tamanho="p" icone="mais" disabled={!aberto || !rascunho.trim()} onClick={juntar}>Adicionar domínio</Botao>
         {dominios.length > 0 && <ul className="mt-3 flex flex-wrap gap-2">{dominios.map((d) => <li key={d} className="chanfro-p flex items-center gap-1 bg-co-suave py-1 pr-1 pl-3 font-medium text-co-texto">{d}<button type="button" aria-label={`Remover ${d}`} onClick={() => setDominios((l) => l.filter((x) => x !== d))} className="grid size-6 place-items-center"><Icone nome="fechar" className="size-4" /></button></li>)}</ul>}
+        {dominios.length > 0 && <p className="mt-3 text-sm text-tinta2">{comEmail ? "Quem se cadastrar recebe um link no e-mail e só entra por ele." : <span className="text-aviso-texto">Sem SMTP no servidor, ninguém confere se o e-mail é mesmo da pessoa: basta digitar um endereço deste domínio.</span>}</p>}
         <div className="mt-5"><Botao type="submit" icone="salvar" carregando={salvar.isPending}>Salvar cadastro</Botao></div>
       </form>
     </Bloco>

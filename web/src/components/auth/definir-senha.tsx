@@ -5,7 +5,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ApiError } from "@/lib/api/client";
+import { ApiError, motivo } from "@/lib/api/client";
 import { auth } from "@/lib/api/endpoints";
 import { Botao, Campo, Entrada, Falha, Passos } from "@/components/kit";
 
@@ -30,7 +30,8 @@ export function DefinirSenha({ token, redefinir = false }: { token: string; rede
       setTimeout(() => router.replace("/entrar"), 1800);
     } catch (e) {
       const status = e instanceof ApiError ? e.status : 0;
-      setErr(status === 429 ? "Muitas tentativas seguidas. Espere um minuto e tente de novo."
+      const recusa = motivo(e);
+      setErr(recusa ? `${recusa[0]!.toUpperCase()}${recusa.slice(1)}.` : status === 429 ? "Muitas tentativas seguidas. Espere um minuto e tente de novo."
         : status !== 400 ? "O servidor não respondeu. Tente em instantes."
         : redefinir ? "Este link já foi usado ou venceu. Peça outro em “Esqueci minha senha”, na tela de entrada."
         : "Convite inválido ou expirado. Peça um novo link ao administrador.");
