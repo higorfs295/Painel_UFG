@@ -13,8 +13,10 @@ services:
     runtime: node
     plan: free
     rootDir: backend
-    buildCommand: npm ci && npx prisma generate && npm run build
-    startCommand: npx prisma migrate deploy && node dist/server.js
+    # --include=dev: com NODE_ENV=production o npm pula as devDependencies, e sem elas não há tsc
+    buildCommand: npm ci --include=dev && npx prisma generate && npm run build
+    # exec: o aviso de desligamento do Render chega ao Node, que termina as requisições em curso
+    startCommand: npx prisma migrate deploy && exec node dist/server.js
     healthCheckPath: /health
     envVars:
       - key: NODE_ENV
@@ -31,8 +33,13 @@ services:
         sync: false
       - key: COOKIE_SAMESITE
         value: none          # frontend (Vercel) e API (Render) são origens diferentes
+      # Com "true" quem pede pode inventar o próprio IP. Troque pelo número de proxies depois do
+      # primeiro deploy: o valor certo aparece em Administração > Configurações (SEGURANCA.md §3.1).
       - key: TRUST_PROXY
         value: "true"
+      # O plano free tem 512 MB; é por aqui que a API sabe quando recusar trabalho.
+      - key: MEMORY_LIMIT_MB
+        value: "512"
       # Namespace duplo. Aqui frontend (Vercel) e API (Render) são origens DIFERENTES,
       # então não há colisão de caminhos e o alias é dispensável — mas manter "/api"
       # custa pouco e deixa a API acessível pelos dois caminhos. "" desliga.

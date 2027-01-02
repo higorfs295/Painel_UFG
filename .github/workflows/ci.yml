@@ -5,9 +5,20 @@ on:
     branches: [main, "claude/**"]
   pull_request:
 
+# O token do job só lê o repositório: uma dependência maliciosa no build não consegue dar push.
+# As actions vão fixadas pelo commit, porque uma tag pode ser movida; o Dependabot as atualiza.
+permissions:
+  contents: read
+
+# Push novo no mesmo branch cancela a rodada anterior; na main todas terminam.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
   backend:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     services:
       postgres:
         image: postgres:16
@@ -27,10 +38,10 @@ jobs:
       run:
         working-directory: backend
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
           cache-dependency-path: backend/package-lock.json
       - run: npm ci
@@ -42,14 +53,15 @@ jobs:
 
   web:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: web
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm ci
@@ -58,6 +70,7 @@ jobs:
 
   e2e:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     services:
       postgres:
         image: postgres:16
@@ -85,10 +98,10 @@ jobs:
       RATE_LIMIT_MAX: "1000"
       CI: "true"
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
           cache-dependency-path: |
             backend/package-lock.json
@@ -132,9 +145,37 @@ jobs:
           tail -50 web/web.log || true
       # Trace e contexto de cada teste que falhou (trace: retain-on-failure). O reporter "line"
       # do CI não gera web/playwright-report/ — o artefato antigo apontava para lá e saía vazio.
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: failure()
         with:
           name: playwright-test-results
           path: web/test-results/
           retention-days: 7
+
+  # As imagens e o compose de verdade, com o Caddy na frente: o que quebra aqui (endereço de
+  # escuta, sistema só de leitura, roteamento de /api) não aparece nos outros jobs.
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Recusa subir com o segredo de exemplo
+        run: |
+          docker compose build api
+          if docker compose run --rm --no-deps -e JWT_SECRET=troque-por-um-segredo-aleatorio-de-32+caracteres api node dist/server.js; then
+            echo "a API subiu em produção com o segredo público"; exit 1
+          fi
+      - name: Sobe a stack
+        run: |
+          echo "JWT_SECRET=$(openssl rand -base64 48)" > .env
+          docker compose up -d --build --wait --wait-timeout 180
+      - run: ./scripts/smoke.sh
+      - name: Semeia e entra
+        run: |
+          docker compose run --rm -e SEED_ADMIN_PASSWORD=ci-docker-password-123 api node dist/seed/seed.js
+          curl -sf -H 'Origin: http://localhost:8081' -H 'content-type: application/json' \
+            -d '{"email":"painel@admin.com","password":"ci-docker-password-123"}' \
+            http://localhost:8081/api/auth/login | grep -q accessToken
+      - name: Logs em caso de falha
+        if: failure()
+        run: docker compose logs --tail 60

@@ -1,32 +1,31 @@
-# Backend API — build multi-stage. Debian slim (glibc) para compatibilidade com os engines
-# do Prisma e o binário nativo do argon2 (evita compilar em Alpine/musl).
-FROM node:22-bookworm-slim AS build
+# API. Debian slim (glibc) por causa dos engines do Prisma e do binário nativo do argon2.
+# Node 24: LTS com suporte até abril de 2028 (o 22 acaba em abril de 2027).
+FROM node:24-bookworm-slim AS base
 WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends openssl && rm -rf /var/lib/apt/lists/*
+
+FROM base AS build
 COPY package*.json ./
 RUN npm ci
 COPY prisma ./prisma
 RUN npx prisma generate
 COPY tsconfig.json ./
 COPY src ./src
-# `scripts/` entra porque o build chama copiar-assets.mjs (leva os JSONs do seed para dist/).
-# Sem ele o `npm run build` falharia — e, pior, já falhou em silêncio uma vez: a imagem subia
-# sem os dados e só quebrava na hora de semear, com ENOENT.
+# o build chama scripts/copiar-assets.mjs, que leva os JSONs do seed para dist/
 COPY scripts ./scripts
-RUN npm run build
+# sem TypeScript, vitest e tsx na imagem final: menos para atualizar e para explorar
+RUN npm run build && npm prune --omit=dev
 
-FROM node:22-bookworm-slim AS runtime
-WORKDIR /app
+FROM base AS runtime
 ENV NODE_ENV=production
-RUN apt-get update && apt-get install -y --no-install-recommends openssl && rm -rf /var/lib/apt/lists/*
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/prisma ./prisma
 COPY package*.json ./
-COPY docker-entrypoint.sh ./docker-entrypoint.sh
-# normaliza fim de linha (defende contra CRLF vindo de checkout no Windows) e torna executável
+COPY docker-entrypoint.sh ./
+# CRLF de um checkout no Windows quebraria o shebang
 RUN sed -i 's/\r$//' docker-entrypoint.sh && chmod +x docker-entrypoint.sh
-# roda como usuário não-root (RNF de segurança)
+# os arquivos continuam do root: o processo lê, mas não altera o próprio código
 USER node
 EXPOSE 3333
 CMD ["./docker-entrypoint.sh"]

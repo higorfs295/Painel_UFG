@@ -1,0 +1,23 @@
+# Um pull request por semana e por pasta, com as atualizações pequenas juntas. As de versão maior
+# vêm separadas: cada uma pede leitura do que mudou.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directories: [/backend, /web]
+    schedule: { interval: weekly, day: monday, timezone: America/Sao_Paulo }
+    open-pull-requests-limit: 5
+    groups:
+      pequenas: { update-types: [minor, patch] }
+  - package-ecosystem: pub
+    directory: /mobile
+    schedule: { interval: weekly, day: monday, timezone: America/Sao_Paulo }
+    groups:
+      pequenas: { update-types: [minor, patch] }
+  - package-ecosystem: docker
+    directories: [/backend, /web]
+    schedule: { interval: monthly }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: monthly }
+    groups:
+      actions: { patterns: ["*"] }

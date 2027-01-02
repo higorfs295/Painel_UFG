@@ -6,7 +6,7 @@ import { parseTrustProxy } from "./lib/clientIp.js";
 const schema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   DATABASE_URL: z.string().url(),
-  JWT_SECRET: z.string().min(32),
+  JWT_SECRET: z.string().min(32, "JWT_SECRET precisa de ao menos 32 caracteres"),
   JWT_EXPIRES: z.string().default("15m"),
   REFRESH_EXPIRES_DAYS: z.coerce.number().positive().max(365).default(14),
   // Tolerância para o refresh já trocado que volta logo em seguida: a resposta se perdeu na rede
@@ -86,7 +86,23 @@ const schema = z.object({
   //   node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
   FIELD_ENCRYPTION_KEY: z.string().optional(),
 });
-export const env = schema.parse(process.env);
+// Os valores de exemplo estão no repositório, que é público: quem sobe em produção com um deles
+// deixa qualquer pessoa assinar um token de administração. Melhor não subir.
+const SEGREDO_PUBLICO = /troque|exemplo|example|change-?me|placeholder|cole-aqui/i;
+export const schemaEnv = schema.superRefine((v, ctx) => {
+  if (v.NODE_ENV !== "production") return;
+  if (SEGREDO_PUBLICO.test(v.JWT_SECRET) || new Set(v.JWT_SECRET).size < 12)
+    ctx.addIssue({ code: "custom", path: ["JWT_SECRET"], message:
+      "JWT_SECRET é o valor de exemplo ou previsível demais. Gere outro: node -e \"console.log(require('crypto').randomBytes(48).toString('base64url'))\"" });
+});
+
+const lido = schemaEnv.safeParse(process.env);
+if (!lido.success) {
+  // uma linha por problema, sem despejar o valor das variáveis no log
+  console.error("Configuração inválida:\n" + lido.error.issues.map((i) => `  ${i.path.join(".")}: ${i.message}`).join("\n"));
+  throw new Error("variáveis de ambiente inválidas");
+}
+export const env = lido.data;
 export const isProd = env.NODE_ENV === "production";
 export const corsOrigins = env.CORS_ORIGIN.split(",").map(s => s.trim().replace(/\/+$/, "")).filter(Boolean);
 export const trustProxy = parseTrustProxy(env.TRUST_PROXY);

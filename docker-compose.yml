@@ -1,25 +1,36 @@
-# Stack completa: Postgres + API (Fastify) + Web (Next.js standalone) + Caddy (TLS + proxy).
-# Requer o plugin Docker Compose v2 (`docker compose ...`). Variáveis em .env (veja .env.example).
+# Stack completa: Postgres, API (Fastify), site (Next.js) e Caddy na frente.
+# Requer o Docker Compose v2 (`docker compose`). As variáveis vêm do .env da raiz (.env.example).
 #
-# Subir só o banco (fluxo de dev, backend/front rodando no host):
-#   docker compose up -d db
-# Subir a stack inteira:
-#   JWT_SECRET=... docker compose up --build
-# Semear (uma vez, após a stack no ar):
-#   docker compose run --rm -e SEED_ADMIN_PASSWORD=... api node dist/seed/seed.js
-#   (a imagem é buildada: só existe dist/, não src/)
+#   Só o banco, para desenvolver com a API e o site rodando no host:
+#     docker compose up -d db
+#   Tudo:
+#     cp .env.example .env     # e preencha JWT_SECRET
+#     docker compose up -d --build --wait
+#   Semear, uma vez, com a stack no ar:
+#     docker compose run --rm -e SEED_ADMIN_PASSWORD=... api node dist/seed/seed.js
+
+x-endurecido: &endurecido
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  read_only: true        # quem invadir o processo não grava nada no contêiner
+  logging: { driver: json-file, options: { max-size: 10m, max-file: "3" } }
+
 services:
   db:
     image: postgres:16
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
     environment:
       POSTGRES_USER: painel
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-painel}
       POSTGRES_DB: painel
-    # Publicado só por conveniência (conectar um cliente SQL); a API fala com o banco pela
-    # rede interna do compose. Quem já tem um Postgres na 5432 — situação comum — sobe com
-    # `DB_PORT=55432 docker compose up`, senão o Docker recusa a porta. Em produção, remova.
-    ports: ["${DB_PORT:-5432}:5432"]
+    # Só para esta máquina (um cliente SQL, a API em desenvolvimento). Sem o 127.0.0.1 o Docker
+    # publica em todas as interfaces e passa por cima do ufw: o banco ficaria aberto na rede.
+    # Já tem um Postgres na 5432? DB_PORT=55432.
+    ports: ["127.0.0.1:${DB_PORT:-5432}:5432"]
     volumes: [dbdata:/var/lib/postgresql/data]
+    networks: [dados]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U painel -d painel"]
       interval: 5s
@@ -27,38 +38,75 @@ services:
       retries: 10
 
   api:
+    <<: *endurecido
     build: ./backend
+    mem_limit: 512m
+    tmpfs: [/tmp]
     environment:
       NODE_ENV: production
       DATABASE_URL: postgresql://painel:${POSTGRES_PASSWORD:-painel}@db:5432/painel?schema=public
       DIRECT_URL: postgresql://painel:${POSTGRES_PASSWORD:-painel}@db:5432/painel?schema=public
-      JWT_SECRET: ${JWT_SECRET:?defina JWT_SECRET no .env}
+      # vazio derruba a API com a explicação; não é `:?` para `up -d db` funcionar sem .env
+      JWT_SECRET: ${JWT_SECRET:-}
       APP_URL: ${APP_URL:-http://localhost:8081}
       CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:8081}
+      TRUST_PROXY: "1"   # o Caddy, e só ele, está na frente
+      ALLOW_REGISTRATION: ${ALLOW_REGISTRATION:-true}
+      FIELD_ENCRYPTION_KEY: ${FIELD_ENCRYPTION_KEY:-}
+      AUDIT_RETENTION_DAYS: ${AUDIT_RETENTION_DAYS:-365}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      MAIL_FROM: ${MAIL_FROM:-Painel Acadêmico <no-reply@painel.local>}
     depends_on:
-      db:
-        condition: service_healthy
-    expose: ["3333"]
+      db: { condition: service_healthy }
+    networks: [dados, borda]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3333/health/ready').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 40s   # as migrações rodam antes de a API subir
 
   web:
+    <<: *endurecido
     build:
       context: ./web
       args:
-        # Vazio = MESMA origem. O cliente resolve isso para "/api" (ver web/src/lib/api/client.ts)
-        # e o Caddy roteia /api/* para a API. É o alias que evita a colisão entre as páginas
-        # /admin/* do Next e os endpoints /admin/* da API.
+        # Vazio = mesma origem: o navegador chama /api e o Caddy encaminha. É o alias que evita a
+        # colisão entre as páginas /admin/* do Next e os endpoints /admin/* da API.
         NEXT_PUBLIC_API_URL: ""
-    expose: ["5173"]
+    mem_limit: 512m
+    tmpfs: [/tmp, "/app/.next/cache:uid=1001,gid=1001"]
+    networks: [borda]      # o site não enxerga o banco
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:5173/entrar"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
 
   caddy:
+    <<: *endurecido
     image: caddy:2
-    # portas 80 (PID 4/http.sys) e 8080 (PID 7088) já ocupadas no host → usar 8081/8443
-    ports: ["8081:80", "8443:443"]
+    cap_add: [NET_BIND_SERVICE]
+    # 80 e 8080 costumam estar ocupadas no Windows. Num servidor: HTTP_PORT=80 e HTTPS_PORT=443.
+    ports: ["${HTTP_PORT:-8081}:80", "${HTTPS_PORT:-8443}:443"]
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-http://localhost https://localhost}
     volumes:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddydata:/data
       - caddyconfig:/config
-    depends_on: [api, web]
+    depends_on:
+      api: { condition: service_healthy }
+      web: { condition: service_healthy }
+    networks: [borda]
+
+networks:
+  dados:
+  borda:
 
 volumes:
   dbdata:

@@ -1,51 +1,38 @@
-# Proxy reverso com TLS. Local: certificado interno (self-signed) via `tls internal`.
-# Produção: troque `localhost` pelo seu domínio e remova `tls internal` — o Caddy emite
-# certificado Let's Encrypt automaticamente (defina um e-mail no bloco global abaixo).
+# Proxy da stack do docker-compose. O endereço vem de SITE_ADDRESS, no .env:
+#   (padrão) http://localhost https://localhost   certificado interno no https
+#   painel.exemplo.br                             Let's Encrypt automático e http → https
+#   :80                                           qualquer endereço em http, para testar o
+#                                                 aplicativo de um celular na mesma rede
+{
+	admin off
+	skip_install_trust
+}
 
-# {
-#   email voce@exemplo.com
-# }
+{$SITE_ADDRESS} {
+	encode zstd gzip
 
-localhost {
-  tls internal
+	# Os outros cabeçalhos de segurança saem do Next (web/next.config.ts) e da API (helmet);
+	# repeti-los aqui fazia chegar ao navegador dois CSP e dois X-Frame-Options diferentes.
+	# Em localhost não vai HSTS: ele obrigaria https em todas as portas da máquina.
+	@publico {
+		protocol https
+		not host localhost
+	}
+	header @publico Strict-Transport-Security "max-age=31536000; includeSubDomains"
+	header -Server
 
-  # Cabeçalhos de segurança (RNF-02). HSTS aqui, no terminador TLS. CSP restritiva:
-  # scripts só self (bundle), estilos self + inline (atributos style do React), conexões self
-  # (API é mesma origem), sem frames de terceiros.
-  header {
-    Strict-Transport-Security "max-age=31536000; includeSubDomains"
-    X-Content-Type-Options "nosniff"
-    X-Frame-Options "SAMEORIGIN"
-    Referrer-Policy "strict-origin-when-cross-origin"
-    # O App Router injeta scripts INLINE (self.__next_f.push com os dados de hidratação).
-    # Com apenas default-src 'self' o navegador bloqueia esses scripts e a página não hidrata.
-    # 'unsafe-inline' em script-src é o preço de não usar nonce; a alternativa correta é gerar
-    # um nonce por requisição em middleware.ts e propagá-lo — mais trabalho, ganho real.
-    # As fontes são self-hosted pelo next/font, então font-src 'self' basta.
-    Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'; object-src 'none'"
-    -Server
-  }
-
-  # A API vive inteira sob /api (alias de namespace — ver backend/src/app.ts). Um único
-  # matcher em vez de uma lista de caminhos: rota nova no backend não exige mexer aqui.
-  #
-  # A lista antiga (/auth/*, /me/*, /users/*, /courses/*, /health) tinha dois furos: não
-  # cobria /admin/* nem /announcements — e /admin/config existe como PÁGINA no Next e como
-  # ENDPOINT na API, empate que nenhum matcher por caminho resolve. O alias desfaz o empate.
-  @api path /api/*
-  handle @api {
-    reverse_proxy api:3333
-  }
-
-  # Sonda de saúde direta, sem alias — útil para orquestrador/monitor externo.
-  handle /health {
-    reverse_proxy api:3333
-  }
-
-  # Todo o resto é o app Next (que também serve as próprias rotas /admin/*, agora sem conflito).
-  handle {
-    reverse_proxy web:5173
-  }
-
-  encode gzip
+	# A API inteira vive sob /api (alias de namespace, ver backend/src/app.ts): rota nova no
+	# backend não exige mexer aqui, e /admin/config pode existir como página e como endpoint.
+	handle /api/* {
+		reverse_proxy api:3333 {
+			header_down -Strict-Transport-Security
+		}
+	}
+	# sonda para monitor externo
+	handle /health {
+		reverse_proxy api:3333
+	}
+	handle {
+		reverse_proxy web:5173
+	}
 }
