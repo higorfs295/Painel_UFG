@@ -252,3 +252,34 @@ describe("operação", () => {
     expect(ids).toEqual([novo.id]);
   });
 });
+
+// No zod 4, `.partial()` mantém os `.default()`: um PATCH de um campo só zeraria os outros.
+describe("editar um campo não mexe nos outros", () => {
+  it("tarefa, hora complementar, disciplina do cronograma e aviso", async () => {
+    const a = await aluno();
+    const envia = async (method: "POST" | "PATCH", url: string, payload: Corpo, headers = a.h) => {
+      const r = await app.inject({ method, url, headers, payload });
+      expect(r.statusCode, r.body).toBeLessThan(300);
+      return r.json() as Corpo;
+    };
+    const base = `/me/enrollments/${a.enr.id}`;
+    const admin = await createUser(app, { role: "ADMIN", password: SENHA });
+    const comoAdmin = authHeader((await login(admin.email, SENHA)).accessToken);
+    const cenario = await envia("POST", `${base}/scenarios`, { name: "Cenário" });
+
+    for (const [criar, editar, corpo, mudanca, h] of [
+      [`${base}/tasks`, (id: unknown) => `/me/tasks/${id}`,
+        { title: "Prova 1", kind: "PROVA", done: true }, { title: "Prova 2" }, a.h],
+      [`${base}/extras`, (id: unknown) => `/me/extras/${id}`,
+        { name: "Liga", hours: 30, category: "AC", status: "PLANNED" }, { hours: 40 }, a.h],
+      [`/me/scenarios/${cenario.id}/disciplines`, (id: unknown) => `/me/scenarios/${cenario.id}/disciplines/${id}`,
+        { name: "Cálculo", sigla: "CAL", hours: 64, sigaaCode: "24M12", color: "#2563eb" }, { sigla: "CALC" }, a.h],
+      ["/admin/announcements", (id: unknown) => `/admin/announcements/${id}`,
+        { title: "Aviso", body: "Texto", audience: "STUDENTS", pinned: true }, { title: "Aviso novo" }, comoAdmin],
+    ] as const) {
+      const antes = await envia("POST", criar, corpo, h);
+      const depois = await envia("PATCH", editar(antes.id), mudanca, h);
+      expect(depois, criar).toMatchObject({ ...corpo, ...mudanca });
+    }
+  });
+});

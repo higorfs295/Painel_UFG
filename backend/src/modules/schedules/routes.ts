@@ -19,12 +19,16 @@ const bulkSchema = z.object({
   })).min(1).max(20),
 });
 
+// Sem valor padrão aqui: no zod 4 o `.partial()` os mantém, e editar um campo zeraria os outros.
 const disciplineSchema = z.object({
   name: text(160), sigla: fields.sigla,
-  hours: hoursField.default(0),
+  hours: hoursField,
   docente: fields.docente.optional(),
-  sigaaCode: fields.sigaaCode.default(""),
+  sigaaCode: fields.sigaaCode,
   color: fields.color,
+});
+const newDisciplineSchema = disciplineSchema.extend({
+  hours: hoursField.default(0), sigaaCode: fields.sigaaCode.default(""),
 });
 
 // valida o código SIGAA e devolve os slots; erro 400 com os tokens inválidos.
@@ -94,7 +98,7 @@ export async function scheduleRoutes(app: FastifyInstance) {
 
   app.post("/scenarios/:sid/disciplines", { preHandler: app.requireAuth }, async (req, reply) => {
     const { sid } = z.object({ sid: z.string() }).parse(req.params);
-    const body = disciplineSchema.parse(req.body);
+    const body = newDisciplineSchema.parse(req.body);
     await assertScenarioOwner(app.prisma, sid, req.user.sub);
     const slots = validateSigaa(body.sigaaCode);
     await assertRoom("disciplines", () => app.prisma.scenarioDiscipline.count({ where: { scenarioId: sid } }));

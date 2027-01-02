@@ -6,13 +6,17 @@ import { assertEnrollmentOwner, assertTaskOwner } from "../../lib/ownership.js";
 import { stripUndefined } from "../../lib/strip.js";
 import { assertRoom } from "../../lib/quota.js";
 
+// Sem valor padrão aqui: no zod 4 o `.partial()` os mantém, e editar um campo zeraria os outros.
 const taskSchema = z.object({
   title: z.string().min(2).max(160),
-  kind: z.enum(["PROVA", "TRABALHO", "ENTREGA", "OUTRO"]).default("OUTRO"),
+  kind: z.enum(["PROVA", "TRABALHO", "ENTREGA", "OUTRO"]),
   dueAt: z.coerce.date().nullish(),
-  done: z.boolean().default(false),
+  done: z.boolean(),
   notes: z.string().max(2000).nullish(),
   subjectCode: z.string().max(20).nullish(),
+});
+const newTaskSchema = taskSchema.extend({
+  kind: taskSchema.shape.kind.default("OUTRO"), done: taskSchema.shape.done.default(false),
 });
 
 export async function plannerRoutes(app: FastifyInstance) {
@@ -29,7 +33,7 @@ export async function plannerRoutes(app: FastifyInstance) {
 
   app.post("/enrollments/:id/tasks", { preHandler: app.requireAuth }, async (req, reply) => {
     const { id } = z.object({ id: z.string() }).parse(req.params);
-    const body = taskSchema.parse(req.body);
+    const body = newTaskSchema.parse(req.body);
     await assertEnrollmentOwner(app.prisma, id, req.user.sub);
     await assertRoom("tasks", () => app.prisma.studyTask.count({ where: { enrollmentId: id } }));
     const created = await app.prisma.studyTask.create({

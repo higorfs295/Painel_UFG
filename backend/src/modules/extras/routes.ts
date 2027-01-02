@@ -6,13 +6,15 @@ import { assertEnrollmentOwner, assertExtraOwner } from "../../lib/ownership.js"
 import { stripUndefined } from "../../lib/strip.js";
 import { assertRoom, fields, hoursField } from "../../lib/quota.js";
 
+// Sem valor padrão aqui: no zod 4 o `.partial()` os mantém, e editar um campo zeraria os outros.
 const extraSchema = z.object({
   name: fields.extraName, code: fields.code.optional(),
   hours: hoursField,
   // NC/NE permitem reclassificar um extra (ex.: um Núcleo Livre que conta como NC/NE/optativa)
   category: z.enum(["NC", "NE", "OPT", "NL", "AC", "NONE"]),
-  status: z.enum(["PLANNED", "IN_PROGRESS", "DONE"]).default("DONE"), // só DONE soma no oficial
+  status: z.enum(["PLANNED", "IN_PROGRESS", "DONE"]), // só DONE soma no oficial
 });
+const newExtraSchema = extraSchema.extend({ status: extraSchema.shape.status.default("DONE") });
 
 export async function extraRoutes(app: FastifyInstance) {
   app.get("/enrollments/:id/extras", { preHandler: app.requireAuth }, async (req) => {
@@ -25,7 +27,7 @@ export async function extraRoutes(app: FastifyInstance) {
 
   app.post("/enrollments/:id/extras", { preHandler: app.requireAuth }, async (req, reply) => {
     const { id } = z.object({ id: z.string() }).parse(req.params);
-    const body = extraSchema.parse(req.body);
+    const body = newExtraSchema.parse(req.body);
     await assertEnrollmentOwner(app.prisma, id, req.user.sub);
     await assertRoom("extras", () => app.prisma.extraComponent.count({ where: { enrollmentId: id } }));
     const created = await app.prisma.extraComponent.create({
