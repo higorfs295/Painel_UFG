@@ -1,0 +1,123 @@
+# O aplicativo Flutter de mobile/. Roda também quando a API muda, porque o teste de contrato confere
+# o aplicativo contra ela. Pela aba Actions > Aplicativo > Run workflow sai um APK para instalar:
+# informe o endereço https da API, ou deixe-o na variável API_URL do repositório.
+name: Aplicativo
+
+on:
+  push:
+    branches: [main, "claude/**"]
+    paths: ["mobile/**", "backend/src/**", "backend/prisma/**", ".github/workflows/aplicativo.yml", ".github/actions/flutter/**"]
+  pull_request:
+    paths: ["mobile/**", "backend/src/**", "backend/prisma/**", ".github/workflows/aplicativo.yml", ".github/actions/flutter/**"]
+  workflow_dispatch:
+    inputs:
+      api_url:
+        description: Endereço da API (https://...), para gerar um APK que funciona fora daqui
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+defaults:
+  run:
+    working-directory: mobile
+
+jobs:
+  testes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: painel
+          POSTGRES_PASSWORD: painel
+          POSTGRES_DB: painel_app
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U painel"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://painel:painel@localhost:5432/painel_app?schema=public
+      DIRECT_URL: postgresql://painel:painel@localhost:5432/painel_app?schema=public
+      JWT_SECRET: ci-secret-please-change-me-0123456789abcdef
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: ./.github/actions/flutter
+      - run: flutter pub get --enforce-lockfile
+      - run: dart format --output=none --set-exit-if-changed lib test test_contrato
+      - run: flutter analyze
+      - run: flutter test
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - name: Sobe a API
+        working-directory: backend
+        run: |
+          npm ci
+          npx prisma generate
+          npx prisma migrate deploy
+          touch .env   # npm run seed usa --env-file=.env; as vars reais vêm do env do job
+          SEED_ADMIN_PASSWORD=ci-app-password-123 npm run seed
+          nohup npx tsx src/server.ts > api.log 2>&1 &
+          for i in $(seq 1 40); do curl -sf http://localhost:3333/health && break; sleep 1; done
+          curl -sf http://localhost:3333/health
+      - name: Contrato com a API
+        run: flutter test test_contrato
+      - if: failure()
+        working-directory: backend
+        run: tail -40 api.log || true
+
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      # por variável de ambiente, e não dentro do script: o texto digitado não vira comando
+      API_URL: ${{ inputs.api_url || vars.API_URL }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: ./.github/actions/flutter
+      - name: Confere o endereço
+        run: |
+          case "$API_URL" in
+            "") echo "::notice::Sem API_URL: o APK é gerado para conferir o build, mas não é guardado." ;;
+            https://*) ;;
+            *) echo "::error::API_URL precisa começar com https://"; exit 1 ;;
+          esac
+      - run: flutter pub get --enforce-lockfile
+      - run: flutter build apk --release --dart-define=API_URL="$API_URL"
+      - name: Confere o que o APK pede e permite
+        run: |
+          apk=build/app/outputs/flutter-apk/app-release.apk; ls -lh "$apk"
+          aapt2=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
+          "$aapt2" dump permissions "$apk" | tee permissoes.txt
+          # só internet; a outra é interna, criada pelo AndroidX com o nome do próprio aplicativo
+          if grep "uses-permission" permissoes.txt | grep -vE "android.permission.INTERNET|DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"; then
+            echo "::error::uma dependência passou a pedir outra permissão"; exit 1
+          fi
+          "$aapt2" dump xmltree --file AndroidManifest.xml "$apk" > manifesto.txt
+          grep -E "allowBackup.*=false" manifesto.txt
+          grep -E "usesCleartextTraffic.*=false" manifesto.txt
+          if grep -E "debuggable.*=true" manifesto.txt; then exit 1; fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: env.API_URL != ''
+        with:
+          name: painel-apk
+          path: mobile/build/app/outputs/flutter-apk/app-release.apk
+          retention-days: 14
+
+  # Sem assinatura: prova que compila. Para instalar num iPhone é preciso a conta de desenvolvedor.
+  ios:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: ./.github/actions/flutter
+      - run: flutter pub get --enforce-lockfile
+      - run: flutter build ios --release --no-codesign --dart-define=API_URL=https://api.exemplo.invalid

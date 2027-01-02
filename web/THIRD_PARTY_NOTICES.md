@@ -1,7 +1,7 @@
 # Avisos de terceiros
 
-O que o frontend copia para dentro do repositório ou serve junto com o site. As dependências do
-`package.json` seguem as licenças dos próprios pacotes.
+O que o site e o aplicativo copiam para dentro do repositório ou servem junto. As dependências do
+`package.json` e do `pubspec.yaml` seguem as licenças dos próprios pacotes.
 
 ## pixelarticons 2.4.2
 
@@ -34,7 +34,8 @@ Os ícones de `src/components/kit/icones.ts` são um recorte do
 
 **Chakra Petch** e **Atkinson Hyperlegible Next**, baixadas do Google Fonts pelo `next/font`
 durante o build e servidas pelo próprio site. As duas são distribuídas sob a SIL Open Font License
-1.1 ([texto da licença](https://openfontlicense.org)). Os arquivos não ficam neste repositório.
+1.1 ([texto da licença](https://openfontlicense.org)). O site não guarda os arquivos; o aplicativo
+guarda, em `mobile/assets/fontes/`, com a licença de cada uma em `mobile/assets/licencas/`.
 
 ## Arte
 

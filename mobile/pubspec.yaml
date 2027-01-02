@@ -1,0 +1,36 @@
+name: painel
+description: "Painel Acadêmico no celular: integralização, disciplinas, agenda e avisos."
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.14.4
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_secure_storage: ^11.2.0
+  http: ^1.7.0
+  material_ui: ^1.1.0
+  path_provider: ^2.1.7
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  # os ícones são os do site (icones.g.dart), então a fonte de ícones do Material não entra
+  uses-material-design: false
+  assets:
+    - assets/licencas/
+  fonts:
+    - family: Chakra Petch
+      fonts:
+        - { asset: assets/fontes/ChakraPetch-500.ttf, weight: 500 }
+        - { asset: assets/fontes/ChakraPetch-600.ttf, weight: 600 }
+    - family: Atkinson Hyperlegible Next
+      fonts:
+        - { asset: assets/fontes/Atkinson-400.ttf, weight: 400 }
+        - { asset: assets/fontes/Atkinson-600.ttf, weight: 600 }
+        - { asset: assets/fontes/Atkinson-700.ttf, weight: 700 }

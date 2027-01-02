@@ -1,0 +1,28 @@
+# Instala o Flutter pelo arquivo oficial, conferindo o sha256. Sem action de terceiro: ela rodaria
+# com acesso a tudo o que o job tem, inclusive à chave de assinatura quando houver uma.
+# Para atualizar: versão e os dois sha256 vêm de
+# https://storage.googleapis.com/flutter_infra_release/releases/releases_{linux,macos}.json
+name: Flutter
+description: Flutter estável, versão fixa
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        VERSAO: 3.50.4
+        LINUX: 42e2c5ae1fb14b1653570b17d5f7b30d11cc3fb412d03e695ef8150bb8abf468
+        MACOS: 1a2b7f8d79929ac65234d9e779f88be6f7ef94b1244abd694637c371ed72f8ed
+      run: |
+        base=https://storage.googleapis.com/flutter_infra_release/releases/stable
+        cd "$RUNNER_TEMP"
+        if [ "$RUNNER_OS" = macOS ]; then
+          curl -sSfL --retry 3 -o flutter.zip "$base/macos/flutter_macos_arm64_$VERSAO-stable.zip"
+          echo "$MACOS  flutter.zip" | shasum -a 256 -c -
+          unzip -q flutter.zip
+        else
+          curl -sSfL --retry 3 -o flutter.tar.xz "$base/linux/flutter_linux_$VERSAO-stable.tar.xz"
+          echo "$LINUX  flutter.tar.xz" | sha256sum -c -
+          tar -xf flutter.tar.xz
+        fi
+        echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+        "$RUNNER_TEMP/flutter/bin/flutter" config --no-analytics >/dev/null
